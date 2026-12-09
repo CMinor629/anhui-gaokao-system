@@ -187,3 +187,16 @@ class FavoriteGroup(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     group_id: Mapped[int] = mapped_column(ForeignKey("admission_groups.id"))
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
+
+
+class AdvisorStudentBinding(Base):
+    __tablename__ = "advisor_student_bindings"
+    __table_args__ = (
+        Index("uq_advisor_student", "advisor_id", "student_id", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    advisor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    note: Mapped[str] = mapped_column(String(256), default="")
+    created_at: Mapped[datetime] = mapped_column(default=utc_now)

@@ -1,0 +1,22 @@
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env.example
+    environment:
+      APP_ENV: development
+      AUTH_SECRET: local-compose-dev-secret-change-in-prod-32chars
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174
+    volumes:
+      - ./backend/anhui_gaokao.db:/app/anhui_gaokao.db
+    restart: unless-stopped
+
+  admin-web:
+    build: ./admin-web
+    ports:
+      - "5174:80"
+    depends_on:
+      - backend
+    restart: unless-stopped

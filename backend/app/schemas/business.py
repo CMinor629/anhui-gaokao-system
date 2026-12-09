@@ -564,6 +564,40 @@ class AssistantSimulationSummary(Output):
     allocated_major: str | None = None
 
 
+class PolicyChunk(Output):
+    chunk_id: str
+    category: str = ""
+    title: str
+    source_file: str = ""
+    content: str
+    score: float = 0.0
+
+
+class PolicySearchResponse(Output):
+    query: str
+    total_chunks: int
+    items: list[PolicyChunk]
+
+
+class BindStudentRequest(Request):
+    student_username: str = Field(min_length=1, max_length=100)
+    note: str = Field(default="", max_length=256)
+
+
+class AdvisorStudentItem(Output):
+    student_id: int
+    username: str
+    nickname: str = ""
+    phone: str | None = None
+    first_subject: str
+    reselect_subjects_json: list[str] = Field(default_factory=list)
+    score: int
+    rank: int
+    year: int = 2025
+    plan_count: int = 0
+    note: str = ""
+
+
 class AssistantGenerateResponse(Output):
     mode: Literal["deterministic", "qwen"]
     reply: str
@@ -578,6 +612,7 @@ class AssistantGenerateResponse(Output):
     draft_items: list[AssistantDraftItem]
     simulation_summary: AssistantSimulationSummary | None = None
     risk_warnings: list[RiskWarning] = Field(default_factory=list)
+    policy_references: list[PolicyChunk] = Field(default_factory=list)
     health_score: int = 100
     follow_up_suggestions: list[str] = Field(default_factory=list)
     disclaimer: str = SIMULATION_DISCLAIMER

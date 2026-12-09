@@ -22,7 +22,7 @@ from app.schemas.business import (
     PlanDetail,
     Student,
 )
-from app.services import plan_service, risk_check_service, simulate_service
+from app.services import plan_service, policy_rag_service, risk_check_service, simulate_service
 from app.services.recommend_service import (
     YANGTZE_PROVINCES,
     density_aware_factor,
@@ -528,6 +528,10 @@ def generate_plan_draft(db: Session, user: User, req: AssistantGenerateRequest) 
             allocated_major=sim_res.major_allocation.allocated_major if sim_res.major_allocation else None,
         )
 
+    # 官方政策文档 RAG 检索（命中提前批/专项/定向/体检等政策关键词时自动附带出处）
+    rag_query = " ".join(filter(None, [req.prompt, batch_type if batch_type != "本科批" else "", batch_sub_type or ""])).strip()
+    policy_refs = policy_rag_service.retrieve(rag_query, top_k=3, min_score=2.2) if rag_query else []
+
     # 拼装清晰、有依据的志愿师口吻回复（若配置了 QWEN_API_KEY 则增强表述，绝不编造数据）
     dist_txt = f"冲 {gradient_counts['冲'] + gradient_counts['难冲']} / 稳 {gradient_counts['稳']} / 保 {gradient_counts['保'] + gradient_counts['超保']}"
     reply_lines = [
@@ -540,6 +544,9 @@ def generate_plan_draft(db: Session, user: User, req: AssistantGenerateRequest) 
         reply_lines.append(
             f"平行志愿模拟投档：预计投出至 {sim_summary.projected_label}{maj_txt}（模拟录取概率 {sim_summary.admit_probability}%，方案健康分 {health_score}）。"
         )
+    if policy_refs:
+        top_pol = policy_refs[0]
+        reply_lines.append(f"政策依据（{top_pol['title']}）：{top_pol['content'][:120]}…")
     if not draft_items:
         reply_lines.append("当前筛选条件过严或该批次暂无匹配选科的专业组，建议放宽地域/专业/学费限制后重试。")
     reply = "\n".join(reply_lines)
@@ -553,6 +560,7 @@ def generate_plan_draft(db: Session, user: User, req: AssistantGenerateRequest) 
                 "gradient_counts": gradient_counts,
                 "health_score": health_score,
                 "simulation": sim_summary.model_dump() if sim_summary else None,
+                "policy_references": [{"title": p["title"], "content": p["content"][:220]} for p in policy_refs],
                 "top_groups": [
                     {"order": d.order_no, "school": d.school_name, "group": d.group_code, "tag": d.gradient_tag, "majors": d.selected_majors[:3]}
                     for d in draft_items[:8]
@@ -608,6 +616,7 @@ def generate_plan_draft(db: Session, user: User, req: AssistantGenerateRequest) 
         draft_items=draft_items,
         simulation_summary=sim_summary,
         risk_warnings=risk_warnings,
+        policy_references=policy_refs,
         health_score=health_score,
         follow_up_suggestions=follow_ups,
     )

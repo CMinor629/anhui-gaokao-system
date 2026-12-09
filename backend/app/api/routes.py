@@ -6,17 +6,24 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from sqlalchemy import delete, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from app import database
-from app.models import AdmissionGroup, User, VolunteerPlan, VolunteerPlanItem
+from app.models import (
+    AdmissionGroup,
+    AdvisorStudentBinding,
+    User,
+    VolunteerPlan,
+    VolunteerPlanItem,
+)
 from app.schemas import business as schema
 from app.services import (
     ai_service,
     auth_service,
     catalog_service,
     plan_service as plans,
+    policy_rag_service,
     recommend_service,
     risk_check_service,
     simulate_service,
@@ -80,9 +87,21 @@ def required_user_id(authorization: Annotated[str | None, Header()] = None) -> i
 ReqUser = Annotated[int, Depends(required_user_id)]
 
 
-def check_plan_owner(plan: VolunteerPlan, user_id: int) -> None:
-    if plan.user_id != user_id:
-        raise HTTPException(403, "无权操作其他用户的志愿方案")
+def check_plan_owner(plan: VolunteerPlan, user_id: int, db: Session | None = None) -> None:
+    if plan.user_id == user_id:
+        return
+    if db is not None:
+        actor = db.get(User, user_id)
+        if actor and actor.role == "advisor":
+            binding = db.scalar(
+                select(AdvisorStudentBinding).where(
+                    AdvisorStudentBinding.advisor_id == user_id,
+                    AdvisorStudentBinding.student_id == plan.user_id,
+                )
+            )
+            if binding is not None:
+                return
+    raise HTTPException(403, "无权操作其他用户的志愿方案")
 
 
 # ---------- Auth ----------
@@ -256,7 +275,7 @@ def create_plan(body: schema.NewPlan, db: Write, auth_uid: ReqUser):
 @router.get("/plans/{plan_id}", response_model=schema.PlanDetail)
 def plan_detail(plan_id: int, db: Read, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id)
-    check_plan_owner(plan, auth_uid)
+    check_plan_owner(plan, auth_uid, db)
     return plans.detail(db, plan)
 
 
@@ -339,7 +358,7 @@ def update_item_majors(
 @router.patch("/plans/{plan_id}/items/{item_id}/comment", response_model=schema.PlanDetail)
 def comment(plan_id: int, item_id: int, body: schema.Comment, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
-    check_plan_owner(plan, auth_uid)
+    check_plan_owner(plan, auth_uid, db)
     plans.find_item(db, plan, item_id).advisor_comment = body.advisor_comment
     plans.invalidate(plan)
     return plans.detail(db, plan)
@@ -348,7 +367,7 @@ def comment(plan_id: int, item_id: int, body: schema.Comment, db: Write, auth_ui
 @router.get("/plans/{plan_id}/export")
 def export_plan(plan_id: int, db: Read, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id)
-    check_plan_owner(plan, auth_uid)
+    check_plan_owner(plan, auth_uid, db)
     content = plans.export_plan_excel(db, plan)
     filename = quote(f"{plan.plan_name}-安徽志愿草表.xlsx")
     return StreamingResponse(
@@ -366,14 +385,14 @@ def snapshot(db, plan):
 @router.post("/plans/{plan_id}/risk-check", response_model=schema.RiskResult)
 def risk_check(plan_id: int, db: Read, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id)
-    check_plan_owner(plan, auth_uid)
+    check_plan_owner(plan, auth_uid, db)
     return risk_check_service.check(*snapshot(db, plan), db=db)
 
 
 @router.post("/plans/{plan_id}/simulate", response_model=schema.SimulateResult)
 def simulate_plan(plan_id: int, db: Read, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id)
-    check_plan_owner(plan, auth_uid)
+    check_plan_owner(plan, auth_uid, db)
     return simulate_service.simulate(*snapshot(db, plan), db=db)
 
 
@@ -408,3 +427,115 @@ def assistant_generate(body: schema.AssistantGenerateRequest, user_id: ReqUser, 
 def assistant_apply(body: schema.AssistantApplyRequest, user_id: ReqUser, db: Write):
     user = plans.require(db, User, user_id)
     return ai_service.apply_plan_draft(db, user, body)
+
+
+# ---------- Official Policy RAG Search ----------
+@router.get("/policies/search", response_model=schema.PolicySearchResponse)
+def search_policies(
+    q: Annotated[str, Query(min_length=1, max_length=200)],
+    top_k: Annotated[int, Query(ge=1, le=10)] = 4,
+):
+    items = policy_rag_service.retrieve(q, top_k=top_k, min_score=1.0)
+    stats = policy_rag_service.kb_stats()
+    return schema.PolicySearchResponse(
+        query=q,
+        total_chunks=stats["chunk_count"],
+        items=items,
+    )
+
+
+# ---------- Advisor Multi-Student Collaboration (RBAC) ----------
+def _require_advisor(db: Session, user_id: int) -> User:
+    actor = plans.require(db, User, user_id)
+    if actor.role != "advisor":
+        raise HTTPException(403, "仅志愿师账号可访问协同管理接口")
+    return actor
+
+
+@router.get("/advisor/students", response_model=list[schema.AdvisorStudentItem])
+def advisor_list_students(auth_uid: ReqUser, db: Read):
+    _require_advisor(db, auth_uid)
+    bindings = list(
+        db.scalars(
+            select(AdvisorStudentBinding)
+            .where(AdvisorStudentBinding.advisor_id == auth_uid)
+            .order_by(AdvisorStudentBinding.id.desc())
+        )
+    )
+    items: list[schema.AdvisorStudentItem] = []
+    for b in bindings:
+        stu = db.get(User, b.student_id)
+        if not stu:
+            continue
+        p_cnt = db.scalar(
+            select(func.count(VolunteerPlan.id)).where(VolunteerPlan.user_id == stu.id)
+        ) or 0
+        items.append(
+            schema.AdvisorStudentItem(
+                student_id=stu.id,
+                username=stu.username,
+                nickname=stu.nickname,
+                phone=stu.phone,
+                first_subject=stu.first_subject,
+                reselect_subjects_json=list(stu.reselect_subjects_json or []),
+                score=stu.score,
+                rank=stu.rank,
+                year=stu.year,
+                plan_count=int(p_cnt),
+                note=b.note,
+            )
+        )
+    return items
+
+
+@router.post("/advisor/students", response_model=schema.AdvisorStudentItem, status_code=201)
+def advisor_bind_student(body: schema.BindStudentRequest, auth_uid: ReqUser, db: Write):
+    _require_advisor(db, auth_uid)
+    stu = db.scalar(
+        select(User).where(
+            (User.username == body.student_username) | (User.phone == body.student_username)
+        )
+    )
+    if not stu:
+        raise HTTPException(404, "未找到该考生账号")
+    if stu.id == auth_uid:
+        raise HTTPException(400, "不能绑定志愿师本人账号")
+    existing = db.scalar(
+        select(AdvisorStudentBinding).where(
+            AdvisorStudentBinding.advisor_id == auth_uid,
+            AdvisorStudentBinding.student_id == stu.id,
+        )
+    )
+    if existing:
+        existing.note = body.note or existing.note
+    else:
+        db.add(AdvisorStudentBinding(advisor_id=auth_uid, student_id=stu.id, note=body.note))
+        db.flush()
+    p_cnt = db.scalar(select(func.count(VolunteerPlan.id)).where(VolunteerPlan.user_id == stu.id)) or 0
+    return schema.AdvisorStudentItem(
+        student_id=stu.id,
+        username=stu.username,
+        nickname=stu.nickname,
+        phone=stu.phone,
+        first_subject=stu.first_subject,
+        reselect_subjects_json=list(stu.reselect_subjects_json or []),
+        score=stu.score,
+        rank=stu.rank,
+        year=stu.year,
+        plan_count=int(p_cnt),
+        note=body.note,
+    )
+
+
+@router.get("/advisor/students/{student_id}/plans", response_model=list[schema.Plan])
+def advisor_student_plans(student_id: int, auth_uid: ReqUser, db: Read):
+    _require_advisor(db, auth_uid)
+    binding = db.scalar(
+        select(AdvisorStudentBinding).where(
+            AdvisorStudentBinding.advisor_id == auth_uid,
+            AdvisorStudentBinding.student_id == student_id,
+        )
+    )
+    if not binding:
+        raise HTTPException(403, "未绑定该考生，无权查看其志愿方案")
+    return plans.list_plans(db, student_id)
