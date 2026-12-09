@@ -26,6 +26,21 @@
       />
 
       <view class="filter">
+        <text class="sub">批次</text>
+        <view class="chips">
+          <button
+            v-for="b in batchOptions"
+            :key="b.value"
+            class="chip"
+            :class="{ on: filters.batch_type === b.value }"
+            @tap="setFilter('batch_type', b.value)"
+          >
+            {{ b.label }}
+          </button>
+        </view>
+      </view>
+
+      <view class="filter">
         <text class="sub">区域</text>
         <view class="chips">
           <button
@@ -287,6 +302,14 @@ const riskOptions = ref([])
 const batchWarnings = ref([])
 const disclaimer = ref(PROB_DISCLAIMER)
 
+const batchOptions = [
+  { label: '全部批次', value: '' },
+  { label: '普通本科批', value: '本科批' },
+  { label: '本科提前批', value: '本科提前批' },
+  { label: '专项计划', value: '专项计划' },
+  { label: '专科提前批', value: '高职专科提前批' },
+  { label: '高职专科批', value: '高职专科批' }
+]
 const tuitionOptions = [
   { label: '不限', value: null },
   { label: '≤8000', value: 8000 },
@@ -300,6 +323,7 @@ const sortOptions = [
 ]
 
 const defaults = {
+  batch_type: '',
   keyword: '',
   exclude_keyword: '',
   region: '',
@@ -424,7 +448,7 @@ onShow(async () => {
   border: none;
 }
 .tab text {
-  font-size: 11px;
+  font-size: 12px;
   margin-left: 2px;
 }
 .current {
@@ -455,7 +479,7 @@ onShow(async () => {
   line-height: 1.5;
 }
 .mini-warn {
-  font-size: 11px;
+  font-size: 12px;
   background: #fef2f2;
   color: #b91c1c;
   padding: 2px 6px;

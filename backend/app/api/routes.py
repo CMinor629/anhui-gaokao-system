@@ -1,8 +1,10 @@
+import time
+from collections import defaultdict, deque
 from io import BytesIO
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, text
 from sqlalchemy.orm import Session
@@ -22,49 +24,64 @@ from app.services import (
 
 router = APIRouter(prefix="/api")
 
+# 轻量内存滑动窗口登录限流（每 60 秒同一 IP+账号最多 15 次登录尝试）
+_LOGIN_ATTEMPTS: dict[str, deque[float]] = defaultdict(deque)
+_LOGIN_WINDOW_SEC = 60.0
+_LOGIN_MAX_ATTEMPTS = 15
+
+
+def _check_login_rate_limit(key: str) -> None:
+    now = time.monotonic()
+    bucket = _LOGIN_ATTEMPTS[key]
+    while bucket and now - bucket[0] > _LOGIN_WINDOW_SEC:
+        bucket.popleft()
+    if len(bucket) >= _LOGIN_MAX_ATTEMPTS:
+        raise HTTPException(429, "登录尝试过于频繁，请 1 分钟后再试")
+    bucket.append(now)
+
 
 def session():
     with database.SessionLocal() as db:
         yield db
 
 
-def begin_write(db):
-    # SQLite lacks SELECT FOR UPDATE. Reserve its writer before checking order and capacity.
+def begin_write(db: Session):
+    """在单事务内启动写锁：SQLite 显式执行 BEGIN IMMEDIATE，避免与 SessionLocal.begin() 重复开事务。"""
     if db.get_bind().dialect.name == "sqlite":
         db.execute(text("BEGIN IMMEDIATE"))
+    else:
+        db.begin()
 
 
 def write_session():
-    with database.SessionLocal.begin() as db:
+    with database.SessionLocal() as db:
         begin_write(db)
-        yield db
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
 
 
 Read = Annotated[Session, Depends(session)]
 Write = Annotated[Session, Depends(write_session, scope="function")]
 
 
-def optional_user_id(authorization: Annotated[str | None, Header()] = None) -> int | None:
+def required_user_id(authorization: Annotated[str | None, Header()] = None) -> int:
     if not authorization:
-        return None
+        raise HTTPException(401, "请先登录账号")
     parts = authorization.split(" ", 1)
     if len(parts) != 2 or parts[0].lower() != "bearer":
         raise HTTPException(401, "无效的认证头")
     return auth_service.decode_token(parts[1].strip())
 
 
-def required_user_id(user_id: Annotated[int | None, Depends(optional_user_id)]) -> int:
-    if user_id is None:
-        raise HTTPException(401, "请先登录账号")
-    return user_id
-
-
-OptUser = Annotated[int | None, Depends(optional_user_id)]
 ReqUser = Annotated[int, Depends(required_user_id)]
 
 
-def check_plan_owner(plan: VolunteerPlan, auth_uid: int | None):
-    if auth_uid is not None and plan.user_id != auth_uid:
+def check_plan_owner(plan: VolunteerPlan, user_id: int) -> None:
+    if plan.user_id != user_id:
         raise HTTPException(403, "无权操作其他用户的志愿方案")
 
 
@@ -75,7 +92,9 @@ def register(body: schema.RegisterRequest, db: Write):
 
 
 @router.post("/auth/login", response_model=schema.AuthResponse)
-def login(body: schema.LoginRequest, db: Read):
+def login(body: schema.LoginRequest, request: Request, db: Read):
+    client_ip = request.client.host if request.client else "unknown"
+    _check_login_rate_limit(f"{client_ip}:{body.username}")
     return auth_service.login(db, body)
 
 
@@ -95,18 +114,18 @@ def update_my_profile(profile: schema.Profile, user_id: ReqUser, db: Write):
     return plans.update_profile(db, user_id, profile)
 
 
-# ---------- Users (legacy compatible) ----------
+# ---------- Users (authenticated & strictly owner-scoped) ----------
 @router.get("/users/{user_id}", response_model=schema.Student)
-def user_profile(user_id: int, db: Read, auth_uid: OptUser = None):
-    if auth_uid is not None and auth_uid != user_id:
+def user_profile(user_id: int, db: Read, auth_uid: ReqUser):
+    if auth_uid != user_id:
         raise HTTPException(403, "无权访问其他用户档案")
     return plans.require(db, User, user_id)
 
 
 @router.put("/users/{user_id}/profile", response_model=schema.Student)
 @router.post("/users/{user_id}/profile", response_model=schema.Student)
-def update_profile(user_id: int, profile: schema.Profile, db: Write, auth_uid: OptUser = None):
-    if auth_uid is not None and auth_uid != user_id:
+def update_profile(user_id: int, profile: schema.Profile, db: Write, auth_uid: ReqUser):
+    if auth_uid != user_id:
         raise HTTPException(403, "无权修改其他用户档案")
     return plans.update_profile(db, user_id, profile)
 
@@ -203,40 +222,28 @@ def compare_groups(request: schema.Compare, db: Read):
     return [plans.require(db, AdmissionGroup, group_id) for group_id in request.group_ids]
 
 
-# ---------- Favorites ----------
+# ---------- Favorites (strictly authenticated; ignore any spoofed user_id) ----------
 @router.get("/favorites", response_model=list[schema.Group])
-def list_favorites(db: Read, user_id: int | None = None, auth_uid: OptUser = None):
-    target_uid = auth_uid if auth_uid is not None else user_id
-    if target_uid is None:
-        raise HTTPException(401, "请先登录账号")
-    return plans.list_favorites(db, target_uid)
+def list_favorites(db: Read, auth_uid: ReqUser):
+    return plans.list_favorites(db, auth_uid)
 
 
 @router.post("/favorites/toggle", response_model=schema.FavoriteToggleResult)
-def toggle_favorite(body: schema.FavoriteToggle, db: Write, auth_uid: OptUser = None):
-    target_uid = auth_uid if auth_uid is not None else body.user_id
-    if target_uid is None:
-        raise HTTPException(401, "请先登录账号")
-    return plans.toggle_favorite(db, target_uid, body.group_id)
+def toggle_favorite(body: schema.FavoriteToggle, db: Write, auth_uid: ReqUser):
+    return plans.toggle_favorite(db, auth_uid, body.group_id)
 
 
-# ---------- Plans ----------
+# ---------- Plans (strictly authenticated & owner-scoped) ----------
 @router.get("/plans", response_model=list[schema.Plan])
-def list_plans(db: Read, user_id: int | None = None, auth_uid: OptUser = None):
-    target_uid = auth_uid if auth_uid is not None else user_id
-    if target_uid is None:
-        raise HTTPException(401, "请先登录账号")
-    return plans.list_plans(db, target_uid)
+def list_plans(db: Read, auth_uid: ReqUser):
+    return plans.list_plans(db, auth_uid)
 
 
 @router.post("/plans", response_model=schema.PlanDetail, status_code=201)
-def create_plan(body: schema.NewPlan, db: Write, auth_uid: OptUser = None):
-    target_uid = auth_uid if auth_uid is not None else body.user_id
-    if target_uid is None:
-        raise HTTPException(401, "请先登录账号")
-    plans.require(db, User, target_uid, lock=True)
+def create_plan(body: schema.NewPlan, db: Write, auth_uid: ReqUser):
+    plans.require(db, User, auth_uid, lock=True)
     plan = VolunteerPlan(
-        user_id=target_uid,
+        user_id=auth_uid,
         plan_name=body.plan_name,
         batch_type=body.batch_type,
         batch_sub_type=body.batch_sub_type,
@@ -247,7 +254,7 @@ def create_plan(body: schema.NewPlan, db: Write, auth_uid: OptUser = None):
 
 
 @router.get("/plans/{plan_id}", response_model=schema.PlanDetail)
-def plan_detail(plan_id: int, db: Read, auth_uid: OptUser = None):
+def plan_detail(plan_id: int, db: Read, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id)
     check_plan_owner(plan, auth_uid)
     return plans.detail(db, plan)
@@ -255,7 +262,7 @@ def plan_detail(plan_id: int, db: Read, auth_uid: OptUser = None):
 
 @router.post("/plans/{plan_id}/rename", response_model=schema.PlanDetail)
 @router.patch("/plans/{plan_id}", response_model=schema.PlanDetail)
-def rename_plan(plan_id: int, body: schema.PlanName, db: Write, auth_uid: OptUser = None):
+def rename_plan(plan_id: int, body: schema.PlanName, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
     check_plan_owner(plan, auth_uid)
     plan.plan_name = body.plan_name
@@ -265,7 +272,7 @@ def rename_plan(plan_id: int, body: schema.PlanName, db: Write, auth_uid: OptUse
 
 
 @router.delete("/plans/{plan_id}", status_code=204)
-def delete_plan(plan_id: int, db: Write, auth_uid: OptUser = None):
+def delete_plan(plan_id: int, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
     check_plan_owner(plan, auth_uid)
     db.execute(delete(VolunteerPlanItem).where(VolunteerPlanItem.plan_id == plan_id))
@@ -274,7 +281,7 @@ def delete_plan(plan_id: int, db: Write, auth_uid: OptUser = None):
 
 
 @router.post("/plans/{plan_id}/items", response_model=schema.PlanDetail, status_code=201)
-def add_item(plan_id: int, body: schema.AddItem, db: Write, auth_uid: OptUser = None):
+def add_item(plan_id: int, body: schema.AddItem, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
     check_plan_owner(plan, auth_uid)
     return plans.add_item(
@@ -288,28 +295,28 @@ def add_item(plan_id: int, body: schema.AddItem, db: Write, auth_uid: OptUser = 
 
 
 @router.put("/plans/{plan_id}/reorder", response_model=schema.PlanDetail)
-def reorder(plan_id: int, body: schema.Reorder, db: Write, auth_uid: OptUser = None):
+def reorder(plan_id: int, body: schema.Reorder, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
     check_plan_owner(plan, auth_uid)
     return plans.reorder(db, plan, body.item_ids)
 
 
 @router.post("/plans/{plan_id}/auto-sort", response_model=schema.PlanDetail)
-def auto_sort(plan_id: int, db: Write, auth_uid: OptUser = None):
+def auto_sort(plan_id: int, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
     check_plan_owner(plan, auth_uid)
     return plans.auto_sort(db, plan)
 
 
 @router.post("/plans/{plan_id}/auto-fill", response_model=schema.PlanDetail)
-def auto_fill(plan_id: int, body: schema.AutoFillRequest, db: Write, auth_uid: OptUser = None):
+def auto_fill(plan_id: int, body: schema.AutoFillRequest, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
     check_plan_owner(plan, auth_uid)
     return plans.auto_fill(db, plan, body)
 
 
 @router.delete("/plans/{plan_id}/items/{item_id}", response_model=schema.PlanDetail)
-def delete_item(plan_id: int, item_id: int, db: Write, auth_uid: OptUser = None):
+def delete_item(plan_id: int, item_id: int, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
     check_plan_owner(plan, auth_uid)
     return plans.remove_item(db, plan, item_id)
@@ -321,7 +328,7 @@ def update_item_majors(
     item_id: int,
     body: schema.UpdateItemMajors,
     db: Write,
-    auth_uid: OptUser = None,
+    auth_uid: ReqUser,
 ):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
     check_plan_owner(plan, auth_uid)
@@ -330,7 +337,7 @@ def update_item_majors(
 
 @router.post("/plans/{plan_id}/items/{item_id}/comment", response_model=schema.PlanDetail)
 @router.patch("/plans/{plan_id}/items/{item_id}/comment", response_model=schema.PlanDetail)
-def comment(plan_id: int, item_id: int, body: schema.Comment, db: Write, auth_uid: OptUser = None):
+def comment(plan_id: int, item_id: int, body: schema.Comment, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
     check_plan_owner(plan, auth_uid)
     plans.find_item(db, plan, item_id).advisor_comment = body.advisor_comment
@@ -339,7 +346,7 @@ def comment(plan_id: int, item_id: int, body: schema.Comment, db: Write, auth_ui
 
 
 @router.get("/plans/{plan_id}/export")
-def export_plan(plan_id: int, db: Read, auth_uid: OptUser = None):
+def export_plan(plan_id: int, db: Read, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id)
     check_plan_owner(plan, auth_uid)
     content = plans.export_plan_excel(db, plan)
@@ -357,31 +364,47 @@ def snapshot(db, plan):
 
 
 @router.post("/plans/{plan_id}/risk-check", response_model=schema.RiskResult)
-def risk_check(plan_id: int, db: Read, auth_uid: OptUser = None):
+def risk_check(plan_id: int, db: Read, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id)
     check_plan_owner(plan, auth_uid)
     return risk_check_service.check(*snapshot(db, plan), db=db)
 
 
 @router.post("/plans/{plan_id}/simulate", response_model=schema.SimulateResult)
-def simulate_plan(plan_id: int, db: Read, auth_uid: OptUser = None):
+def simulate_plan(plan_id: int, db: Read, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id)
     check_plan_owner(plan, auth_uid)
     return simulate_service.simulate(*snapshot(db, plan), db=db)
 
 
 @router.post("/plans/{plan_id}/ai-diagnose", response_model=schema.Diagnosis)
-def diagnose(plan_id: int, db: Read, auth_uid: OptUser = None):
+def diagnose(plan_id: int, db: Read, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id)
     check_plan_owner(plan, auth_uid)
     initial = snapshot(db, plan)
     db.rollback()
     result = ai_service.diagnose(*initial)
-    with db.begin():
-        begin_write(db)
+    begin_write(db)
+    try:
         plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
         check_plan_owner(plan, auth_uid)
         if snapshot(db, plan) != initial:
             raise HTTPException(409, "生成报告期间方案或档案有更新，请重新诊断")
         plan.ai_report = result.report
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return result
+
+
+@router.post("/ai/assistant/generate", response_model=schema.AssistantGenerateResponse)
+def assistant_generate(body: schema.AssistantGenerateRequest, user_id: ReqUser, db: Read):
+    user = plans.require(db, User, user_id)
+    return ai_service.generate_plan_draft(db, user, body)
+
+
+@router.post("/ai/assistant/apply", response_model=schema.PlanDetail, status_code=201)
+def assistant_apply(body: schema.AssistantApplyRequest, user_id: ReqUser, db: Write):
+    user = plans.require(db, User, user_id)
+    return ai_service.apply_plan_draft(db, user, body)

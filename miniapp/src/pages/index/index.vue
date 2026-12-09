@@ -277,7 +277,7 @@ onShow(() => {
 }
 .tag-pill {
   margin-left: 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: #1d4ed8;
   background: #e8efff;
   padding: 2px 7px;
@@ -375,7 +375,7 @@ onShow(() => {
   color: #192e47;
 }
 .grid-desc {
-  font-size: 10px;
+  font-size: 12px;
   color: #6b7f96;
   margin-top: 1px;
 }

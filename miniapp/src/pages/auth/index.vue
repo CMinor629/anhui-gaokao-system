@@ -192,7 +192,7 @@ async function quickDemo() {
 }
 .brand-sub {
   font-size: 13px;
-  color: #60748b;
+  color: #475569;
   margin-top: 4px;
 }
 .mode-tabs {
@@ -205,7 +205,7 @@ async function quickDemo() {
   background: transparent;
   border: 0;
   border-radius: 0;
-  color: #60748b;
+  color: #475569;
   font-size: 15px;
   line-height: 38px;
 }

@@ -190,6 +190,9 @@ export function goHome() {
 export function goMajors() {
   uni.switchTab({ url: '/pages/majors/index' })
 }
+export function goAssistant() {
+  uni.switchTab({ url: '/pages/assistant/index' })
+}
 export function goPlan() {
   uni.switchTab({ url: '/pages/plan/index' })
 }

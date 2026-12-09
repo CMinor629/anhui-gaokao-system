@@ -207,7 +207,7 @@ function clearAll() {
   padding: 2px 6px;
 }
 .rule-pill {
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 6px;
   border-radius: 4px;
   background: #eff6ff;
@@ -246,7 +246,7 @@ function clearAll() {
   gap: 6px;
 }
 .slot-idx {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: #1d4ed8;
   background: #dbeafe;
@@ -322,7 +322,7 @@ function clearAll() {
 }
 .major-warn {
   margin-top: 3px;
-  font-size: 11px;
+  font-size: 12px;
   color: #b45309;
   font-weight: 600;
 }

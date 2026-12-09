@@ -550,8 +550,10 @@ const fillForm = reactive({
 const strategies = [
   { label: '冲稳保均衡', value: 'balanced' },
   { label: '冲名校优先', value: 'school_first' },
-  { label: '专业优先', value: 'major_first' },
-  { label: '安徽省内优先', value: 'in_province' }
+  { label: '保专业优先', value: 'major_first' },
+  { label: '安徽省内优先', value: 'in_province' },
+  { label: '考研/考公导向', value: 'postgrad_civil' },
+  { label: '性价比/低学费', value: 'value_first' }
 ]
 
 const jumping = ref(false)
@@ -964,7 +966,7 @@ function copy() {
   background: #f8fafc;
 }
 .wasted-tag {
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 6px;
   border-radius: 4px;
   background: #e2e8f0;
@@ -976,7 +978,7 @@ function copy() {
   font-size: 12px;
 }
 .rule-tag {
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 6px;
   border-radius: 4px;
   background: #eff6ff;
@@ -1001,7 +1003,7 @@ function copy() {
   color: #1e293b;
 }
 .slot-no {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: #2563eb;
   background: #dbeafe;
@@ -1085,7 +1087,7 @@ function copy() {
 }
 .pool-remark {
   margin-top: 3px;
-  font-size: 11px;
+  font-size: 12px;
   color: #b45309;
   font-weight: 600;
 }

@@ -189,7 +189,7 @@ onShow(async () => {
   color: #dbeafe;
 }
 .diff-chip {
-  font-size: 11px;
+  font-size: 12px;
   background: rgba(255, 255, 255, 0.2);
   color: #fff;
   padding: 2px 8px;

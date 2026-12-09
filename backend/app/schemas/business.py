@@ -19,7 +19,7 @@ Electives = Annotated[list[Elective], Field(min_length=2, max_length=2), AfterVa
 Macro = Literal["难冲", "冲", "稳", "保", "超保"]
 Region = Literal["", "安徽省内", "长三角"]
 SortBy = Literal["fit", "min_rank", "plan_count"]
-Strategy = Literal["balanced", "school_first", "major_first", "in_province"]
+Strategy = Literal["balanced", "school_first", "major_first", "in_province", "postgrad_civil", "value_first"]
 Score = Annotated[int, Field(ge=0, le=750)]
 
 
@@ -147,6 +147,8 @@ class Recommendation(Request):
     first_subject: Subject
     reselect_subjects: Electives
     rank: PositiveInt
+    batch_type: str = ""
+    batch_sub_type: str = ""
     macro_gradient: Literal["全部", "冲", "稳", "保", "难冲", "超保"] = "全部"
     region: Region = ""
     province: str = ""
@@ -512,3 +514,81 @@ class SimulateResult(Output):
 class Diagnosis(Output):
     mode: Literal["mock", "qwen"]
     report: str
+
+
+class AssistantGenerateRequest(Request):
+    prompt: str = Field(default="", max_length=2000)
+    batch_type: BatchType | None = None
+    batch_sub_type: str | None = Field(default=None, max_length=32)
+    strategy: Strategy | None = None
+    target_count: Annotated[int, Field(ge=1, le=45)] | None = None
+    preferred_provinces: list[str] = Field(default_factory=list)
+    preferred_majors: list[str] = Field(default_factory=list)
+    avoid_keywords: list[str] = Field(default_factory=list)
+    max_tuition: int | None = Field(default=None, ge=0, le=500000)
+    avoid_high_tuition: bool = False
+    avoid_private: bool = False
+    plan_name: str | None = Field(default=None, max_length=128)
+
+
+class AssistantDraftItem(Output):
+    order_no: int
+    group_id: int
+    school_name: str
+    campus: str = "主校区"
+    group_code: str
+    batch: str = "本科批"
+    batch_sub_type: str | None = None
+    city: str = ""
+    province: str = ""
+    min_score: int
+    min_rank: int
+    safety_factor: float
+    gradient_tag: str
+    macro_gradient: str
+    major_rule: str = "分数优先"
+    selected_majors: list[str] = Field(default_factory=list)
+    obey_adjustment: bool = True
+    allow_obey_adjustment: bool = True
+    tuition_min: int = 0
+    tuition_max: int = 0
+    risk_tags: list[str] = Field(default_factory=list)
+    data_source: str = ""
+    reason: str = ""
+
+
+class AssistantSimulationSummary(Output):
+    outcome: str
+    admit_probability: float
+    projected_label: str | None = None
+    allocated_major: str | None = None
+
+
+class AssistantGenerateResponse(Output):
+    mode: Literal["deterministic", "qwen"]
+    reply: str
+    parsed_constraints: dict = Field(default_factory=dict)
+    batch_type: str
+    batch_sub_type: str | None = None
+    batch_limit: int
+    strategy: str
+    strategy_label: str
+    suggested_plan_name: str
+    gradient_counts: dict[str, int]
+    draft_items: list[AssistantDraftItem]
+    simulation_summary: AssistantSimulationSummary | None = None
+    risk_warnings: list[RiskWarning] = Field(default_factory=list)
+    health_score: int = 100
+    follow_up_suggestions: list[str] = Field(default_factory=list)
+    disclaimer: str = SIMULATION_DISCLAIMER
+
+
+class AssistantApplyRequest(Request):
+    plan_id: PositiveInt | None = None
+    create_new: bool = True
+    plan_name: str = Field(default="", max_length=128)
+    batch_type: BatchType = "本科批"
+    batch_sub_type: str | None = Field(default=None, max_length=32)
+    replace_existing: bool = True
+    items: list[AddItem] = Field(min_length=1, max_length=45)
+

@@ -244,13 +244,16 @@ def sim_client(tmp_path, monkeypatch):
             )
         )
 
-    with TestClient(app) as c:
+    from app.services import auth_service
+    with TestClient(app, headers={"Authorization": f"Bearer {auth_service.create_token(1)}"}) as c:
         yield c
     engine.dispose()
 
 
 def _create_plan(client, user_id=1, name="测试方案"):
-    r = client.post("/api/plans", json={"user_id": user_id, "plan_name": name})
+    from app.services import auth_service
+    client.headers["Authorization"] = f"Bearer {auth_service.create_token(user_id)}"
+    r = client.post("/api/plans", json={"plan_name": name})
     assert r.status_code == 201, r.text
     return r.json()["id"]
 

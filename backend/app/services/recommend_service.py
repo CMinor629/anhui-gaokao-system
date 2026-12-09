@@ -47,6 +47,38 @@ def _norm_subject(token: str) -> str:
     return SUBJECT_ALIASES.get(cleaned, cleaned)
 
 
+def tie_break_key(
+    total_score: int,
+    single_subject_scores: dict[str, int] | None,
+    first_subject: str,
+    reselect_subjects: list[str] | None = None,
+) -> tuple[int, int, int, int, int, int]:
+    """安徽省 3+1+2 普通类官方投档同分排序比较键（从高到低）：
+    1. 高考文化课总分（含政策加分）
+    2. 语文 + 数学两科之和
+    3. 语文或数学单科最高成绩
+    4. 外语单科成绩
+    5. 首选科目（物理或历史）单科成绩
+    6. 再选科目（2科中）单科最高成绩
+    说明：一分一段表中的真实省排位已内置该规则；此函数用于单科成绩齐全时的同分精确比较与 AI 解读校验。
+    """
+    scores = single_subject_scores or {}
+    chinese = int(scores.get("语文", 0) or 0)
+    math_s = int(scores.get("数学", 0) or 0)
+    foreign = int(scores.get("外语", scores.get("英语", 0)) or 0)
+    first_s = int(scores.get(first_subject, 0) or 0)
+    reselect_list = reselect_subjects or ["化学", "生物", "思想政治", "地理"]
+    reselect_max = max((int(scores.get(sub, 0) or 0) for sub in reselect_list), default=0)
+    return (
+        int(total_score),
+        chinese + math_s,
+        max(chinese, math_s),
+        foreign,
+        first_s,
+        reselect_max,
+    )
+
+
 def score_bounds(db: Session, year: int, first_subject: str) -> tuple[int, int]:
     min_score, max_score = db.execute(
         select(func.min(ScoreRank.score), func.max(ScoreRank.score)).where(
@@ -498,6 +530,10 @@ def recommend(db: Session, query: Recommendation):
     statement = select(AdmissionGroup).where(
         AdmissionGroup.year == query.year, AdmissionGroup.first_subject == query.first_subject
     )
+    if query.batch_type:
+        statement = statement.where(AdmissionGroup.batch == query.batch_type)
+    if query.batch_sub_type:
+        statement = statement.where(AdmissionGroup.batch_sub_type == query.batch_sub_type)
     if query.province:
         statement = statement.where(AdmissionGroup.province == query.province)
     if query.city:

@@ -49,7 +49,7 @@ uni-page-body {
 .sub,
 .muted {
   font-size: 12px;
-  color: #60748b;
+  color: #475569;
 }
 .section {
   margin: 17px 0 9px;
@@ -64,6 +64,7 @@ uni-page-body {
   font: inherit;
   line-height: 1.4;
   padding: 8px 12px;
+  min-height: 44px;
   margin: 0;
   border: 0;
   border-radius: 7px;
@@ -87,8 +88,17 @@ uni-page-body {
 }
 .chip,
 .small {
-  padding: 5px 8px;
+  padding: 6px 10px;
+  min-height: 36px;
   font-size: 12px;
+}
+.op-btn,
+.close-x {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .on,
 .steady {
@@ -208,7 +218,7 @@ uni-page-body {
 }
 .empty {
   text-align: center;
-  color: #60748b;
+  color: #475569;
   padding: 24px 8px;
 }
 .sep {
@@ -222,7 +232,7 @@ uni-page-body {
   color: #92400e;
   border-radius: 10px;
   padding: 8px 11px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.55;
   margin-bottom: 12px;
 }
@@ -249,7 +259,7 @@ uni-page-body {
   color: #b52c30;
 }
 .info-icon {
-  font-size: 11px;
+  font-size: 12px;
   opacity: 0.78;
 }
 .campus-tag {
@@ -257,7 +267,7 @@ uni-page-body {
   margin-left: 5px;
   padding: 1px 6px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   background: #ede9fe;
   color: #5b21b6;
@@ -268,14 +278,14 @@ uni-page-body {
   margin-left: 5px;
   padding: 1px 6px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   background: #e0f2fe;
   color: #0369a1;
   vertical-align: middle;
 }
 .gap-pill {
-  font-size: 11px;
+  font-size: 12px;
   color: #475569;
   background: #f1f5f9;
   padding: 2px 6px;
@@ -306,7 +316,7 @@ uni-page-wrapper {
   background: #f5f7fa;
 }
 uni-tabbar .uni-tabbar__label {
-  font-size: 11px !important;
+  font-size: 12px !important;
 }
 /* #endif */
 </style>

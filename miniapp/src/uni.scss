@@ -1,0 +1,33 @@
+/* 皖志愿统一设计 Token（保留原浅灰蓝清晰风格，满足 WCAG AA 对比度与 >=12px 字号底线） */
+
+$color-primary: #2563eb;
+$color-primary-soft: #e8efff;
+$color-bg: #f5f7fa;
+$color-surface: #ffffff;
+$color-border: #e0e6ed;
+$color-text: #192e47;
+$color-text-sub: #475569; /* on #f5f7fa 对比度 > 6.5:1 (WCAG AA) */
+$color-danger: #b52c30;
+$color-danger-soft: #fff0ef;
+$color-success: #087455;
+$color-success-soft: #e8f8f2;
+$color-warning: #92400e;
+$color-warning-soft: #fffbeb;
+
+$font-xs: 12px;
+$font-sm: 13px;
+$font-md: 14px;
+$font-lg: 16px;
+$font-xl: 20px;
+
+$radius-sm: 6px;
+$radius-md: 10px;
+$radius-lg: 14px;
+$radius-pill: 999px;
+
+$space-xs: 6px;
+$space-sm: 10px;
+$space-md: 14px;
+$space-lg: 18px;
+
+$touch-min: 44px;

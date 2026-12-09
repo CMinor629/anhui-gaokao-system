@@ -13,6 +13,12 @@
       }
     },
     {
+      "path": "pages/assistant/index",
+      "style": {
+        "navigationBarTitleText": "AI 志愿助手"
+      }
+    },
+    {
       "path": "pages/plan/index",
       "style": {
         "navigationBarTitleText": "我的志愿表"
@@ -92,8 +98,14 @@
       {
         "pagePath": "pages/majors/index",
         "text": "选专业",
-        "iconPath": "static/compare.png",
-        "selectedIconPath": "static/compare-active.png"
+        "iconPath": "static/majors.png",
+        "selectedIconPath": "static/majors-active.png"
+      },
+      {
+        "pagePath": "pages/assistant/index",
+        "text": "AI助手",
+        "iconPath": "static/ai.png",
+        "selectedIconPath": "static/ai-active.png"
       },
       {
         "pagePath": "pages/plan/index",
@@ -104,8 +116,8 @@
       {
         "pagePath": "pages/mine/index",
         "text": "我的",
-        "iconPath": "static/index.png",
-        "selectedIconPath": "static/index-active.png"
+        "iconPath": "static/mine.png",
+        "selectedIconPath": "static/mine-active.png"
       }
     ]
   }

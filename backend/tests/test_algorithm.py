@@ -188,20 +188,24 @@ def test_batch_line_warnings_and_auto_fill_block_and_year(algo_client):
     assert any(w["type"] == "below_batch_line" and w["level"] == "high" for w in rec["batch_warnings"])
     assert rec["disclaimer"] == rs.DISCLAIMER
 
-    plan2 = client.post("/api/plans", json={"user_id": 2, "plan_name": "线下方案"}).json()
-    rc = client.post(f"/api/plans/{plan2['id']}/risk-check").json()
+    from app.services import auth_service
+    h1 = {"Authorization": f"Bearer {auth_service.create_token(1)}"}
+    h2 = {"Authorization": f"Bearer {auth_service.create_token(2)}"}
+
+    plan2 = client.post("/api/plans", headers=h2, json={"plan_name": "线下方案"}).json()
+    rc = client.post(f"/api/plans/{plan2['id']}/risk-check", headers=h2).json()
     assert any(w["type"] == "below_batch_line" and w["level"] == "high" for w in rc["warnings"])
 
-    af_block = client.post(f"/api/plans/{plan2['id']}/auto-fill", json={"target_count": 5})
+    af_block = client.post(f"/api/plans/{plan2['id']}/auto-fill", headers=h2, json={"target_count": 5})
     assert af_block.status_code == 422
 
     # 验证 P0-8：将 user 1 切换到 2024 年后，auto_fill 应使用 2024 年专业组（id=201）
-    upd = client.put("/api/users/1/profile", json={
+    upd = client.put("/api/users/1/profile", headers=h1, json={
         "year": 2024, "first_subject": "物理", "reselect_subjects": ["化学", "生物"], "score": 540,
     })
     assert upd.status_code == 200 and upd.json()["year"] == 2024
-    plan1 = client.post("/api/plans", json={"user_id": 1, "plan_name": "2024方案"}).json()
-    filled = client.post(f"/api/plans/{plan1['id']}/auto-fill", json={"target_count": 5})
+    plan1 = client.post("/api/plans", headers=h1, json={"plan_name": "2024方案"}).json()
+    filled = client.post(f"/api/plans/{plan1['id']}/auto-fill", headers=h1, json={"target_count": 5})
     assert filled.status_code == 200
     assert [i["group_id"] for i in filled.json()["items"]] == [201]
 

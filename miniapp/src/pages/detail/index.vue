@@ -293,7 +293,7 @@ onLoad(async (q) => {
   font-size: 14px !important;
 }
 .mini-warn {
-  font-size: 11px;
+  font-size: 12px;
   background: #fef2f2;
   color: #b91c1c;
   padding: 2px 6px;
@@ -333,7 +333,7 @@ onLoad(async (q) => {
   font-weight: 600;
 }
 .hot-tag {
-  font-size: 10px;
+  font-size: 12px;
   background: #fee2e2;
   color: #dc2626;
   padding: 1px 5px;
@@ -347,7 +347,7 @@ onLoad(async (q) => {
   opacity: 0.55;
 }
 .noncomp-tag {
-  font-size: 11px;
+  font-size: 12px;
   background: #e2e8f0;
   color: #475569;
   padding: 2px 6px;

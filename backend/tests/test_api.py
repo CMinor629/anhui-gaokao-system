@@ -12,8 +12,9 @@ from app import database
 from app.config import settings
 from app.main import app
 from app.models import AdmissionGroup, Base, ScoreRank, User
-from app.services import ai_service
-from app.services.recommend_service import gradient
+from app.services import ai_service, auth_service
+from app.services.plan_service import plan_limit
+from app.services.recommend_service import gradient, tie_break_key
 
 
 @pytest.fixture
@@ -56,13 +57,13 @@ def client(tmp_path, monkeypatch):
                     {"year": 2025, "min_score": 602, "min_rank": 100},
                 ],
             ))
-    with TestClient(app) as c:
+    with TestClient(app, headers={"Authorization": f"Bearer {auth_service.create_token(1)}"}) as c:
         yield c
     engine.dispose()
 
 
 def create(client, name="测试方案", headers=None, user_id=1):
-    payload = {"plan_name": name} if headers else {"user_id": user_id, "plan_name": name}
+    payload = {"plan_name": name}
     r = client.post("/api/plans", json=payload, headers=headers)
     assert r.status_code == 201, r.text
     return f"/api/plans/{r.json()['id']}"
@@ -370,11 +371,42 @@ def test_sqlite_legacy_migration(tmp_path):
 
 
 def test_health_and_cors(client):
-    assert client.get("/api/health").json() == {"status": "ok"}
-    for origin in ("http://localhost:5173", "http://127.0.0.1:8080", "https://example.org"):
-        r = client.options("/api/recommend", headers={
-            "Origin": origin,
-            "Access-Control-Request-Method": "POST",
-            "Access-Control-Request-Headers": "content-type",
-        })
-        assert r.status_code == 200 and r.headers["access-control-allow-origin"] == "*"
+    h = client.get("/api/health")
+    assert h.json() == {"status": "ok"}
+    assert h.headers.get("x-request-id")
+
+    # 白名单域名允许跨域，非白名单域名拒绝
+    ok_r = client.options("/api/recommend", headers={
+        "Origin": "http://localhost:5173",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+    })
+    assert ok_r.status_code == 200
+    assert ok_r.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+    bad_r = client.options("/api/recommend", headers={
+        "Origin": "https://evil.example.org",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+    })
+    assert "access-control-allow-origin" not in bad_r.headers
+
+
+def test_p0_security_versioned_limits_and_tie_break(client):
+    # 1. 匿名请求敏感接口一律 401（禁止用 user_id 冒充）
+    with TestClient(app) as anon:
+        assert anon.get("/api/plans?user_id=1").status_code == 401
+        assert anon.post("/api/plans", json={"user_id": 1, "plan_name": "越权"}).status_code == 401
+        assert anon.get("/api/favorites?user_id=1").status_code == 401
+        assert anon.get("/api/users/1").status_code == 401
+
+    # 2. 分年份批次上限：2024 公安非平行 1 个 vs 2025 公安平行 20 个
+    p_police = SimpleNamespace(batch_type="本科提前批", batch_sub_type="公安")
+    assert plan_limit(p_police, year=2024) == 1
+    assert plan_limit(p_police, year=2025) == 20
+
+    # 3. 安徽官方 5 级同分排序：语数之和优先于单科最高
+    k_a = tie_break_key(600, {"语文": 115, "数学": 135, "外语": 120, "物理": 80, "化学": 80, "生物": 70}, "物理", ["化学", "生物"])
+    k_b = tie_break_key(600, {"语文": 100, "数学": 145, "外语": 130, "物理": 85, "化学": 75, "生物": 65}, "物理", ["化学", "生物"])
+    assert k_a > k_b  # 语数之和 250 > 245
+

@@ -11,7 +11,9 @@ export function getToken() {
 }
 
 export function request(path, method = 'GET', data, label = '加载中', opts = {}) {
-  if (label && ++pending === 1) uni.showLoading({ title: label, mask: true })
+  if (label && ++pending === 1) {
+    uni.showLoading({ title: label, mask: opts.mask === true })
+  }
   const token = getToken()
   const header = {}
   if (token) header.Authorization = 'Bearer ' + token
@@ -44,11 +46,15 @@ export function request(path, method = 'GET', data, label = '加载中', opts = 
     })
   }).catch((error) => {
     if (!opts.silent) {
-      uni.showModal({
-        title: '提示',
-        content: error.message,
-        showCancel: false
-      })
+      if (opts.modal) {
+        uni.showModal({
+          title: '提示',
+          content: error.message,
+          showCancel: false
+        })
+      } else {
+        uni.showToast({ title: error.message, icon: 'none', duration: 2600 })
+      }
     }
     throw error
   })

@@ -28,24 +28,39 @@ from app.services.recommend_service import (
 
 LIMIT = 45
 
-NON_PARALLEL_EARLY_SUBTYPES = {"司法", "司法（含司法国家专项）", "应急消防", "其他类", "其他类（含综合评价）"}
+# 安徽省普通类分年份批次规则表（解决 2024 公安司法合并非平行 1 组 vs 2025 公安拆分平行 20 组等政策差异）
+BATCH_NON_PARALLEL_BY_YEAR: dict[int, dict[str, set[str]]] = {
+    2024: {
+        "本科提前批": {"公安", "公安司法", "司法", "司法（含司法国家专项）", "司法及应急消防", "应急消防", "其他类", "其他类（含综合评价）"},
+        "高职专科提前批": {"司法", "其他类", "其他类（含综合评价）"},
+        "专项计划": {"高校专项"},
+    },
+    2025: {
+        "本科提前批": {"司法", "司法（含司法国家专项）", "司法及应急消防", "应急消防", "其他类", "其他类（含综合评价）"},
+        "高职专科提前批": {"司法", "其他类", "其他类（含综合评价）"},
+        "专项计划": {"高校专项"},
+    },
+}
 
 
-def plan_limit(plan) -> int:
-    """按安徽官方普通类批次规则返回该方案志愿上限（45 / 20 / 1）。"""
+def plan_limit(plan, year: int = 2025) -> int:
+    """按安徽官方分年份普通类批次规则返回该方案志愿上限（45 / 20 / 1）。"""
     btype = getattr(plan, "batch_type", "本科批") or "本科批"
     sub = (getattr(plan, "batch_sub_type", None) or "").strip()
-    if btype in ("本科提前批", "高职专科提前批"):
-        return 1 if sub in NON_PARALLEL_EARLY_SUBTYPES else 20
-    if btype == "专项计划":
-        return 20
+    policy_year = year if year in BATCH_NON_PARALLEL_BY_YEAR else max(BATCH_NON_PARALLEL_BY_YEAR)
+    non_parallel = BATCH_NON_PARALLEL_BY_YEAR[policy_year].get(btype, set())
+    if btype in ("本科提前批", "高职专科提前批", "专项计划"):
+        return 1 if sub in non_parallel else 20
     return LIMIT
+
 
 STRATEGY_RATIOS: dict[str, tuple[float, float, float]] = {
     "balanced": (0.25, 0.45, 0.30),
     "school_first": (0.40, 0.40, 0.20),
     "major_first": (0.20, 0.50, 0.30),
     "in_province": (0.25, 0.45, 0.30),
+    "postgrad_civil": (0.25, 0.45, 0.30),
+    "value_first": (0.20, 0.45, 0.35),
 }
 
 
@@ -247,14 +262,18 @@ def update_item_majors(db: Session, plan, item_id: int, body: UpdateItemMajors) 
 def auto_fill(db: Session, plan, body: AutoFillRequest) -> PlanDetail:
     user = require(db, User, plan.user_id)
     target_year = body.year if body.year is not None else (user.year or 2025)
-    _, passed_undergrad = evaluate_batch_line(
-        db, target_year, user.first_subject, score=user.score, rank=user.rank
-    )
-    if not passed_undergrad:
-        raise HTTPException(
-            422,
-            "未达本科批控制线，本科批志愿无效，已阻止自动填充本科批方案，请关注高职专科批。",
+    plan_batch = getattr(plan, "batch_type", "本科批") or "本科批"
+    plan_sub = (getattr(plan, "batch_sub_type", None) or "").strip()
+    is_vocational = plan_batch in ("高职专科批", "高职专科提前批")
+    if not is_vocational:
+        _, passed_undergrad = evaluate_batch_line(
+            db, target_year, user.first_subject, score=user.score, rank=user.rank
         )
+        if not passed_undergrad:
+            raise HTTPException(
+                422,
+                "未达本科批控制线，本科批志愿无效，已阻止自动填充本科批方案，请关注高职专科批。",
+            )
 
     if body.replace_existing:
         db.execute(delete(VolunteerPlanItem).where(VolunteerPlanItem.plan_id == plan.id))
@@ -262,7 +281,8 @@ def auto_fill(db: Session, plan, body: AutoFillRequest) -> PlanDetail:
 
     current = rows(db, plan.id)
     existing_ids = {item.group_id for item, _ in current}
-    slots = min(body.target_count, LIMIT - len(current))
+    limit = plan_limit(plan)
+    slots = min(body.target_count, limit - len(current))
     if slots <= 0:
         return detail(db, plan)
 
@@ -273,7 +293,10 @@ def auto_fill(db: Session, plan, body: AutoFillRequest) -> PlanDetail:
     stmt = select(AdmissionGroup).where(
         AdmissionGroup.year == target_year,
         AdmissionGroup.first_subject == user.first_subject,
+        AdmissionGroup.batch == plan_batch,
     )
+    if plan_sub:
+        stmt = stmt.where(AdmissionGroup.batch_sub_type == plan_sub)
     density_info = local_density(db, target_year, user.first_subject, user.rank)
     buckets: dict[str, list[tuple[AdmissionGroup, float, float, str, int]]] = {
         "冲": [], "稳": [], "保": [], "超保": [], "难冲": []
@@ -284,6 +307,8 @@ def auto_fill(db: Session, plan, body: AutoFillRequest) -> PlanDetail:
         if not eligible(group, user.first_subject, user.reselect_subjects_json):
             continue
         if user.budget_max is not None and max_group_tuition(group) > user.budget_max:
+            continue
+        if body.strategy == "value_first" and max_group_tuition(group) > 10000:
             continue
         if excluded_risks and excluded_risks.intersection(group.risk_tags_json or []):
             continue
@@ -340,7 +365,7 @@ def auto_fill(db: Session, plan, body: AutoFillRequest) -> PlanDetail:
                 safety_factor=factor,
                 gradient_tag=tag,
                 selected_majors_json=default_selected_majors(group),
-                obey_adjustment=True,
+                obey_adjustment=bool(getattr(group, "allow_obey_adjustment", True)),
             )
         )
     db.flush()
