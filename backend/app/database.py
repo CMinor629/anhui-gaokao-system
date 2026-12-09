@@ -64,9 +64,13 @@ def create_database_engine(database_url: str):
     engine = create_engine(url, pool_pre_ping=True)
     if backend == "sqlite":
         @event.listens_for(engine, "connect")
-        def enable_foreign_keys(connection, _record):
+        def configure_sqlite(connection, _record):
             cursor = connection.cursor()
             cursor.execute("PRAGMA foreign_keys = ON")
+            cursor.execute("PRAGMA busy_timeout = 5000")
+            if url.database not in (None, "", ":memory:"):
+                cursor.execute("PRAGMA journal_mode = WAL")
+                cursor.execute("PRAGMA synchronous = NORMAL")
             cursor.close()
 
     return engine
@@ -75,11 +79,32 @@ def create_database_engine(database_url: str):
 engine = create_database_engine(settings.database_url)
 SessionLocal = sessionmaker(bind=engine)
 
+_INDEX_MIGRATIONS: list[tuple[str, str]] = [
+    (
+        "admission_groups",
+        "CREATE INDEX IF NOT EXISTS ix_admission_groups_year_subject_batch_rank "
+        "ON admission_groups (year, first_subject, batch, min_rank)",
+    ),
+    (
+        "admission_groups",
+        "CREATE INDEX IF NOT EXISTS ix_admission_groups_school_id "
+        "ON admission_groups (school_id)",
+    ),
+]
+
+
+def _adapt_ddl(col_ddl: str, dialect_name: str) -> str:
+    """兼容 SQLite 与 MySQL 8 的列迁移 DDL（MySQL 不允许 JSON 列使用字面量 DEFAULT）。"""
+    if dialect_name == "mysql" and col_ddl.upper().startswith("JSON"):
+        return "JSON NULL"
+    return col_ddl
+
 
 def migrate_existing_tables(target_engine=None) -> None:
     eng = target_engine or engine
     inspector = inspect(eng)
     existing_tables = set(inspector.get_table_names())
+    dialect_name = eng.dialect.name
     with eng.begin() as conn:
         for table, columns in _MIGRATIONS.items():
             if table not in existing_tables:
@@ -87,7 +112,12 @@ def migrate_existing_tables(target_engine=None) -> None:
             current = {col["name"] for col in inspector.get_columns(table)}
             for col_name, col_ddl in columns:
                 if col_name not in current:
-                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_ddl}"))
+                    ddl = _adapt_ddl(col_ddl, dialect_name)
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_name} {ddl}"))
+        if dialect_name == "sqlite":
+            for table, idx_sql in _INDEX_MIGRATIONS:
+                if table in existing_tables:
+                    conn.execute(text(idx_sql))
 
 
 def init_db(target_engine=None) -> None:

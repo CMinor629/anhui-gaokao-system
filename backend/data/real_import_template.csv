@@ -1,0 +1,3 @@
+year,first_subject,batch,batch_sub_type,school_code,school_name,group_code,province,city,nature,reselect_req,min_score,min_rank,plan_count,tuition_min,tuition_max,major_rule,allow_obey_adjustment,foreign_language_limit,need_political_review,school_tags,risk_tags,physical_exam_reqs,majors,advisor_note,data_source
+2024,物理,本科批,,10359,合肥工业大学,001,安徽,合肥,公办,化学,615,17800,120,5500,5500,分数优先,true,不限,false,211|双一流|公办,,,计算机科学与技术|软件工程|电子信息工程,,安徽省教育招生考试院（2024官方投档线）
+2025,物理,本科批,,10359,合肥工业大学,001,安徽,合肥,公办,化学,618,17200,125,5500,5500,分数优先,true,不限,false,211|双一流|公办,,,计算机科学与技术|软件工程|电子信息工程,,安徽省教育招生考试院（2025官方投档线）
