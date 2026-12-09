@@ -29,7 +29,7 @@ flowchart LR
    - 离线解析 20 份安徽省官方招生政策文档（公安/军队体检标准、免费医学生定向协议、三个专项计划、优师专项、强基计划、港澳招生等），切分为 196 个知识块。
    - 内置轻量级 BM25 + 中文二元切片 + 领域词加权检索器，支持独立政策检索接口（`GET /api/policies/search`）并自动注入 AI 助手排表回复，给出带原文件出处的政策依据。
 4. **内部志愿师多考生协同（RBAC）与安全加固**
-   - `admin-web` 支持志愿师（`role=advisor`）一对多绑定与切换名下考生、查看/风险体检/批注/打经验标签及一键导出 Excel，未绑定账号严格返回 `403`。
+   - `admin-web`（PC 桌面工作台）已完整打通三标签页全流程：**志愿表管理与批注**（新建/排序/风险体检/平行志愿模拟/经验标签/批注/Excel 导出）、**全量院校检索与加表**（25,557 条真实专业组检索与一键加表）、**AI 志愿规划助手**（带官方政策 RAG 依据生成方案并一键写回）及顶部**官方政策 RAG 抽屉**；支持志愿师（`role=advisor`）一对多绑定与切换名下考生，未绑定账号严格返回 `403`。
    - 强制 Bearer Token 鉴权、CORS 按 `.env` 白名单隔离、生产环境密钥启动强校验与 `/docs` 关闭、登录滑动窗口防爆破限流、单事务写入、结构化 JSON 日志与 `X-Request-ID` 全链路追踪。
 
 ## 目录结构
@@ -51,24 +51,46 @@ anhui-gaokao-system/
 └── .github/workflows/ci.yml  # GitHub Actions 自动单测与前端构建
 ```
 
-## 快速启动
+## 快速启动与访问地址
 
-### 本地开发
+> **提示**：请在 VSCode 或终端中打开项目根目录 **`anhui-gaokao-system/`**，然后分别开启 3 个终端窗口启动对应服务。Windows 自带 PowerShell 请**分行执行**命令（不要用 `&&` 拼接）。
 
-```bash
-# 1. 后端（默认端口 8000）
+### 浏览器访问地址一览
+
+| 模块 | 浏览器访问地址 | 对应目录 | 说明 |
+| :--- | :--- | :--- | :--- |
+| **PC 端志愿师工作台（推荐主入口）** | `http://127.0.0.1:5174` | `admin-web` | 全功能桌面端（志愿表管理/批注、全量院校检索、AI 规划、政策 RAG、Excel 导出） |
+| **C 端学生填报页（H5 预览）** | `http://127.0.0.1:5173` | `miniapp` | 移动端/H5 考生自助检索、AI 助手与志愿草表 |
+| **后端 API 文档（Swagger）** | `http://127.0.0.1:8000/docs` | `backend` | 后端接口调试文档（健康检查：`http://127.0.0.1:8000/api/health`） |
+
+**本地演示账号（PC 顾问工作台）**
+- 账号：`advisor`
+- 密码：`advisor123`（已预绑定 5 名演示考生，登录后可立即体验全流程）
+
+### 本地开发启动步骤
+
+**1. 启动后端服务（端口 `8000`）**
+```powershell
 cd backend
-pip install -r requirements.txt
-uvicorn app.main:app --host 127.0.0.1 --port 8000
-
-# 2. C 端 H5（默认端口 5173）
-cd miniapp
-npm install && npm run dev:h5
-
-# 3. B 端志愿师工作台（默认端口 5174）
-cd admin-web
-npm install && npm run dev
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
+*(首次运行如尚未安装依赖，先执行 `.\.venv\Scripts\pip.exe install -r requirements.txt`)*
+
+**2. 启动 PC 端志愿师工作台（端口 `5174`）**
+```powershell
+cd admin-web
+npm install
+npm run dev
+```
+启动后浏览器打开：`http://127.0.0.1:5174`
+
+**3. 启动 C 端学生填报 H5（端口 `5173`）**
+```powershell
+cd miniapp
+npm install
+npm run dev:h5
+```
+启动后浏览器打开：`http://127.0.0.1:5173`
 
 ### Docker 一键启动
 
@@ -76,9 +98,9 @@ npm install && npm run dev
 docker compose up --build
 ```
 
-### 运行测试
+### 运行后端自动化测试
 
-```bash
+```powershell
 cd backend
-pytest -q
+.\.venv\Scripts\pytest.exe -q
 ```
