@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+sqlalchemy>=2.0,<2.1
+pydantic>=2,<3
+pydantic-settings
+python-dotenv
+pandas
+openpyxl
+openai
+pytest
+httpx
+PyMySQL[rsa]

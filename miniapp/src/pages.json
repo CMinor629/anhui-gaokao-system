@@ -1,0 +1,112 @@
+{
+  "pages": [
+    {
+      "path": "pages/index/index",
+      "style": {
+        "navigationBarTitleText": "皖志愿 · 首页"
+      }
+    },
+    {
+      "path": "pages/majors/index",
+      "style": {
+        "navigationBarTitleText": "按专业选校"
+      }
+    },
+    {
+      "path": "pages/plan/index",
+      "style": {
+        "navigationBarTitleText": "我的志愿表"
+      }
+    },
+    {
+      "path": "pages/mine/index",
+      "style": {
+        "navigationBarTitleText": "个人中心"
+      }
+    },
+    {
+      "path": "pages/auth/index",
+      "style": {
+        "navigationBarTitleText": "账号登录与注册"
+      }
+    },
+    {
+      "path": "pages/recommend/index",
+      "style": {
+        "navigationBarTitleText": "智能选校工作台"
+      }
+    },
+    {
+      "path": "pages/major-schools/index",
+      "style": {
+        "navigationBarTitleText": "开设院校专业组"
+      }
+    },
+    {
+      "path": "pages/schools/index",
+      "style": {
+        "navigationBarTitleText": "查大学 · 院校库"
+      }
+    },
+    {
+      "path": "pages/score-rank/index",
+      "style": {
+        "navigationBarTitleText": "一分一段与位次模拟"
+      }
+    },
+    {
+      "path": "pages/favorites/index",
+      "style": {
+        "navigationBarTitleText": "备选收藏夹"
+      }
+    },
+    {
+      "path": "pages/compare/index",
+      "style": {
+        "navigationBarTitleText": "专业组横向对比"
+      }
+    },
+    {
+      "path": "pages/detail/index",
+      "style": {
+        "navigationBarTitleText": "专业组详情"
+      }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarBackgroundColor": "#FFFFFF",
+    "backgroundColor": "#F5F7FA"
+  },
+  "tabBar": {
+    "color": "#67768d",
+    "selectedColor": "#2563EB",
+    "backgroundColor": "#FFFFFF",
+    "list": [
+      {
+        "pagePath": "pages/index/index",
+        "text": "首页",
+        "iconPath": "static/index.png",
+        "selectedIconPath": "static/index-active.png"
+      },
+      {
+        "pagePath": "pages/majors/index",
+        "text": "选专业",
+        "iconPath": "static/compare.png",
+        "selectedIconPath": "static/compare-active.png"
+      },
+      {
+        "pagePath": "pages/plan/index",
+        "text": "志愿表",
+        "iconPath": "static/plan.png",
+        "selectedIconPath": "static/plan-active.png"
+      },
+      {
+        "pagePath": "pages/mine/index",
+        "text": "我的",
+        "iconPath": "static/index.png",
+        "selectedIconPath": "static/index-active.png"
+      }
+    ]
+  }
+}
