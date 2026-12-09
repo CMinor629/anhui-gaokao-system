@@ -18,6 +18,19 @@ uni-page-body {
   max-width: 430px;
   margin: auto;
 }
+@media (min-width: 768px) {
+  .page,
+  .fixed {
+    max-width: 960px;
+  }
+  .page {
+    padding: 24px 28px 110px;
+  }
+  .card,
+  .panel {
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  }
+}
 .card,
 .panel {
   background: white;

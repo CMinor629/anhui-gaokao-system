@@ -260,9 +260,25 @@ def list_plans(db: Read, auth_uid: ReqUser):
 
 @router.post("/plans", response_model=schema.PlanDetail, status_code=201)
 def create_plan(body: schema.NewPlan, db: Write, auth_uid: ReqUser):
-    plans.require(db, User, auth_uid, lock=True)
+    target_uid = auth_uid
+    if body.user_id and body.user_id != auth_uid:
+        actor = plans.require(db, User, auth_uid)
+        binding = (
+            db.scalar(
+                select(AdvisorStudentBinding).where(
+                    AdvisorStudentBinding.advisor_id == auth_uid,
+                    AdvisorStudentBinding.student_id == body.user_id,
+                )
+            )
+            if actor.role == "advisor"
+            else None
+        )
+        if not binding:
+            raise HTTPException(403, "无权为其他用户创建志愿方案")
+        target_uid = body.user_id
+    plans.require(db, User, target_uid, lock=True)
     plan = VolunteerPlan(
-        user_id=auth_uid,
+        user_id=target_uid,
         plan_name=body.plan_name,
         batch_type=body.batch_type,
         batch_sub_type=body.batch_sub_type,
@@ -283,7 +299,7 @@ def plan_detail(plan_id: int, db: Read, auth_uid: ReqUser):
 @router.patch("/plans/{plan_id}", response_model=schema.PlanDetail)
 def rename_plan(plan_id: int, body: schema.PlanName, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
-    check_plan_owner(plan, auth_uid)
+    check_plan_owner(plan, auth_uid, db)
     plan.plan_name = body.plan_name
     plans.invalidate(plan)
     db.flush()
@@ -293,7 +309,7 @@ def rename_plan(plan_id: int, body: schema.PlanName, db: Write, auth_uid: ReqUse
 @router.delete("/plans/{plan_id}", status_code=204)
 def delete_plan(plan_id: int, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
-    check_plan_owner(plan, auth_uid)
+    check_plan_owner(plan, auth_uid, db)
     db.execute(delete(VolunteerPlanItem).where(VolunteerPlanItem.plan_id == plan_id))
     db.delete(plan)
     return Response(status_code=204)
@@ -302,7 +318,7 @@ def delete_plan(plan_id: int, db: Write, auth_uid: ReqUser):
 @router.post("/plans/{plan_id}/items", response_model=schema.PlanDetail, status_code=201)
 def add_item(plan_id: int, body: schema.AddItem, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
-    check_plan_owner(plan, auth_uid)
+    check_plan_owner(plan, auth_uid, db)
     return plans.add_item(
         db,
         plan,
@@ -316,28 +332,28 @@ def add_item(plan_id: int, body: schema.AddItem, db: Write, auth_uid: ReqUser):
 @router.put("/plans/{plan_id}/reorder", response_model=schema.PlanDetail)
 def reorder(plan_id: int, body: schema.Reorder, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
-    check_plan_owner(plan, auth_uid)
+    check_plan_owner(plan, auth_uid, db)
     return plans.reorder(db, plan, body.item_ids)
 
 
 @router.post("/plans/{plan_id}/auto-sort", response_model=schema.PlanDetail)
 def auto_sort(plan_id: int, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
-    check_plan_owner(plan, auth_uid)
+    check_plan_owner(plan, auth_uid, db)
     return plans.auto_sort(db, plan)
 
 
 @router.post("/plans/{plan_id}/auto-fill", response_model=schema.PlanDetail)
 def auto_fill(plan_id: int, body: schema.AutoFillRequest, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
-    check_plan_owner(plan, auth_uid)
+    check_plan_owner(plan, auth_uid, db)
     return plans.auto_fill(db, plan, body)
 
 
 @router.delete("/plans/{plan_id}/items/{item_id}", response_model=schema.PlanDetail)
 def delete_item(plan_id: int, item_id: int, db: Write, auth_uid: ReqUser):
     plan = plans.require(db, VolunteerPlan, plan_id, lock=True)
-    check_plan_owner(plan, auth_uid)
+    check_plan_owner(plan, auth_uid, db)
     return plans.remove_item(db, plan, item_id)
 
 
