@@ -1,4 +1,6 @@
 <template>
+  <view class="site-majors">
+    <SiteHeader current="majors" />
   <view class="page">
     <view class="between">
       <text class="title">专业大全 · 按专业选校</text>
@@ -49,8 +51,9 @@
         <text>{{ cat.category }}</text>
         <text class="sub">{{ cat.description }}</text>
       </view>
+      <view class="catalog">
       <view
-        v-for="m in cat.majors"
+        v-for="m in cat.majors.slice(0,limits[cat.category] || 12)"
         :key="m.name"
         class="card"
         @tap="goMajorSchools(m.name)"
@@ -77,23 +80,33 @@
           </view>
         </view>
       </view>
+      </view>
+      <button v-if="cat.majors.length > (limits[cat.category] || 12)" class="link" @tap="more(cat.category)">查看更多{{cat.category}}专业 ›</button>
     </view>
 
     <view v-if="!visibleCategories.length" class="empty">
       暂无匹配专业，请更换关键词或切换物理/历史科类
     </view>
   </view>
+  </view>
 </template>
 <script setup>
+import SiteHeader from '../../components/SiteHeader.vue'
 import { ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { request } from '../../utils/request'
-import { state, loadSession, goMajorSchools, fmt } from '../../utils/store'
+import { activeProfile, loadSession, goMajorSchools, fmt } from '../../utils/store'
 
 const subject = ref('物理')
 const keyword = ref('')
 const activeCat = ref('全部')
 const categories = ref([])
+const limits = ref({})
+let revision = 0
+
+function more(category) {
+  limits.value[category] = (limits.value[category] || 12) + 24
+}
 let timer
 
 const visibleCategories = computed(() => {
@@ -107,7 +120,10 @@ async function load() {
     '?year=2025&first_subject=' +
     encodeURIComponent(subject.value) +
     (keyword.value.trim() ? '&keyword=' + encodeURIComponent(keyword.value.trim()) : '')
+  const token = ++revision
   const res = await request('/majors/categories' + q, 'GET', undefined, '')
+  if (token !== revision) return
+  limits.value = {}
   categories.value = res.categories || []
   if (
     activeCat.value !== '全部' &&
@@ -129,7 +145,8 @@ function switchSubject(s) {
 }
 
 onShow(async () => {
-  const user = state.user || (await loadSession())
+  await loadSession()
+  const user = activeProfile()
   if (user?.first_subject) subject.value = user.first_subject
   await load()
 })

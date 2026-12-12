@@ -1,8 +1,11 @@
 <template>
+  <view class="site-plan">
+    <SiteHeader current="plan" />
   <view class="page">
     <view v-if="!state.user" class="panel empty">
-      <view class="title" style="margin-bottom: 6px">登录后管理你的 45 志愿方案</view>
-      <view class="sub">支持多套方案对比、一键防倒挂、一键生成草稿、8 项风险体检与 Excel 草表导出</view>
+      <view class="title" style="margin-bottom: 6px">登录后管理你的志愿方案</view>
+      <view class="sub">按批次保存多套方案，可生成草稿、检查风险和导出 Excel 草表。</view>
+      <view v-if="state.trial" class="sub" style="margin-top: 8px">注册时可沿用试算成绩。一键体验使用共享的示例档案。</view>
       <view class="actions" style="justify-content: center; margin-top: 14px">
         <button class="primary" @tap="goAuth">登录 / 注册</button>
         <button class="btn" @tap="tryDemo">一键体验</button>
@@ -14,15 +17,20 @@
         <text class="title">我的志愿方案</text>
         <button class="primary" @tap="openName(false)">＋ 新建方案</button>
       </view>
-      <scroll-view scroll-x class="strip">
+      <view class="plan-batches">
+        <button v-for="entry in batchOptions" :key="entry.value" class="small" :class="{on:entry.value===viewBatch}" @tap="showBatch(entry.value)">
+          {{entry.value}} · {{batchCounts[entry.value] || 0}}
+        </button>
+      </view>
+      <scroll-view v-if="batchPlans.length" scroll-x class="strip">
         <button
-          v-for="p in state.plans"
+          v-for="p in batchPlans"
           :key="p.id"
           class="btn choice"
           :class="{ on: p.id === state.plan?.id }"
           @tap="switchTo(p.id)"
         >
-          {{ p.plan_name }}
+          {{ p.plan_name }}{{ p.batch_sub_type && !p.plan_name.includes(p.batch_sub_type) ? ' · ' + p.batch_sub_type : '' }}
         </button>
       </scroll-view>
 
@@ -143,7 +151,7 @@
         </view>
 
         <!-- 风险体检结果 -->
-        <view v-if="risk" class="panel">
+        <view v-if="risk" id="risk-panel" class="panel">
           <view class="between">
             <view class="row">
               <text class="title">风险体检</text>
@@ -225,14 +233,14 @@
 
         <view class="between section">
           <text>志愿顺序（共 {{ plan.items.length }} 组）</text>
-          <text class="link" @tap="goRecommend()">＋ 去选校</text>
+          <text class="link" @tap="matchPlan">＋ 去选校</text>
         </view>
 
         <view v-if="!plan.items.length" class="panel empty">
           <view>方案还是空的，可以一键生成初始草稿或去智能选校手动挑选</view>
           <view class="actions" style="justify-content: center; margin-top: 10px">
             <button class="primary" @tap="openFill">一键生成草稿</button>
-            <button class="btn" @tap="goRecommend()">去智能选校</button>
+            <button class="btn" @tap="matchPlan">去智能选校</button>
           </view>
         </view>
 
@@ -276,8 +284,9 @@
             {{ fmt(item.group.min_rank) }} 名
           </view>
           <view class="major-slots-preview">
+            <text class="sub" v-if="!item.selected_majors?.length">尚未选择组内专业</text>
             <view
-              v-for="(mName, mIdx) in (item.selected_majors?.length ? item.selected_majors : item.group.majors_json.slice(0, 6).map((m) => m.name))"
+              v-for="(mName, mIdx) in (item.selected_majors || [])"
               :key="mName"
               class="slot-pill"
             >
@@ -298,7 +307,10 @@
         </view>
         <view class="disclaimer-bar">{{ DATA_DISCLAIMER }}</view>
       </template>
-      <view v-else class="empty">新建方案后即可开始添加志愿</view>
+      <view v-else class="panel empty">
+        <view>当前还没有{{viewBatch}}方案</view>
+        <button class="link" @tap="openName(false)">新建{{viewBatch}}方案 ›</button>
+      </view>
     </template>
 
     <!-- 新建/重命名弹窗 -->
@@ -362,7 +374,7 @@
             {{ s.label }}
           </button>
         </view>
-        <view class="sub">生成数量（1–45）</view>
+        <view class="sub">{{fillForm.replace_existing ? '重建' : '追加'}}数量（最多 {{availableSlots}} 个）</view>
         <input class="field" type="number" v-model="fillForm.target_count" />
         <view class="sub">偏好专业关键词（选填，如：计算机）</view>
         <input class="field" v-model="fillForm.keyword" placeholder="留空表示不限专业" />
@@ -370,9 +382,9 @@
           <button
             class="chip"
             :class="{ on: fillForm.replace_existing }"
-            @tap="fillForm.replace_existing = !fillForm.replace_existing"
+            @tap="toggleReplace"
           >
-            {{ fillForm.replace_existing ? '✓ 清空当前方案重建' : '□ 追加到当前方案' }}
+            {{ fillForm.replace_existing ? '✓ 清空当前方案重建' : '追加到当前方案 · 切换为重建' }}
           </button>
         </view>
         <view class="actions">
@@ -491,10 +503,12 @@
       </view>
     </view>
   </view>
+  </view>
 </template>
 <script setup>
-import { ref, reactive, computed } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import SiteHeader from '../../components/SiteHeader.vue'
+import { ref, reactive, computed, nextTick } from 'vue'
+import { onShow, onTabItemTap } from '@dcloudio/uni-app'
 import { BASE_URL, request, notice } from '../../utils/request'
 import {
   state,
@@ -502,6 +516,7 @@ import {
   demoLogin,
   refreshPlans,
   DATA_DISCLAIMER,
+  confirmReplace,
   selectPlan,
   detail,
   tone,
@@ -510,7 +525,25 @@ import {
   goAuth
 } from '../../utils/store'
 
-const plan = computed(() => state.plan)
+const viewBatch = ref('本科批')
+const batchCounts = computed(() => {
+  const result = {}
+  for (const item of state.plans) result[item.batch_type] = (result[item.batch_type] || 0) + 1
+  return result
+})
+const batchPlans = computed(() => state.plans.filter(p => p.batch_type === viewBatch.value))
+const plan = computed(() => state.plan?.batch_type === viewBatch.value ? state.plan : null)
+async function showBatch(batch) {
+  viewBatch.value = batch
+  if (!plan.value && batchPlans.value.length) await selectPlan(batchPlans.value[0].id)
+  restore()
+}
+async function enterPlans() {
+  const target = state.planBatch || state.plan?.batch_type || '本科批'
+  state.planBatch = ''
+  await showBatch(target)
+  await runTool()
+}
 const risk = ref(null)
 const sim = ref(null)
 const showFullTrace = ref(false)
@@ -529,7 +562,7 @@ const batchOptions = [
   { label: '普通高职专科批(45)', value: '高职专科批' }
 ]
 const subBatchMap = {
-  本科提前批: ['军事', '公安', '公费师范', '优师专项', '免费医学定向', '司法', '应急消防', '其他类'],
+  本科提前批: ['军事', '公安', '公费师范', '优师专项', '免费医学定向', '司法及应急消防', '农技推广人才定向', '其他类'],
   专项计划: ['国家专项', '地方专项', '高校专项'],
   高职专科提前批: ['定向培养军士', '免费医学定向', '司法', '其他类']
 }
@@ -545,8 +578,16 @@ const fillForm = reactive({
   strategy: 'balanced',
   target_count: '20',
   keyword: '',
-  replace_existing: true
+  replace_existing: false
 })
+const availableSlots = computed(() => {
+  const limit = plan.value?.batch_limit || 45
+  return fillForm.replace_existing ? limit : Math.max(0, limit - (plan.value?.items.length || 0))
+})
+function toggleReplace() {
+  fillForm.replace_existing = !fillForm.replace_existing
+  fillForm.target_count = String(Math.min(20, availableSlots.value))
+}
 const strategies = [
   { label: '冲稳保均衡', value: 'balanced' },
   { label: '冲名校优先', value: 'school_first' },
@@ -602,14 +643,27 @@ async function switchTo(id) {
 
 async function tryDemo() {
   await demoLogin()
-  restore()
+  await enterPlans()
 }
 
+async function runTool() {
+  const action = state.planAction
+  state.planAction = ''
+  if (!action) return
+  if (!plan.value) return openName(false)
+  if (action === 'draft') return openFill()
+  if (!plan.value.items.length) return notice('请先添加志愿，再进行体检')
+  await check()
+  await nextTick()
+  uni.pageScrollTo({ selector: '#risk-panel', duration: 250 })
+}
+
+onTabItemTap(() => { state.planAction = '' })
 onShow(async () => {
   await loadSession()
   if (state.user) {
     await refreshPlans()
-    restore()
+    await enterPlans()
   }
 })
 
@@ -617,8 +671,8 @@ function openName(rename) {
   renaming.value = rename
   name.value = rename ? plan.value.plan_name : ''
   if (!rename) {
-    newBatchType.value = '本科批'
-    newBatchSubType.value = ''
+    selectBatchType(viewBatch.value)
+    if (plan.value?.batch_sub_type) newBatchSubType.value = plan.value.batch_sub_type
   }
   naming.value = true
 }
@@ -638,7 +692,7 @@ async function saveName() {
   }
   naming.value = false
   await refreshPlans(result.id)
-  restore()
+  await showBatch(state.plan.batch_type)
 }
 
 function confirm(content) {
@@ -657,7 +711,7 @@ async function removePlan() {
   if (await confirm('删除「' + p.plan_name + '」及其中全部志愿？')) {
     await request('/plans/' + p.id, 'DELETE')
     await refreshPlans()
-    restore()
+    await showBatch(viewBatch.value)
   }
 }
 
@@ -697,15 +751,25 @@ async function autoSort() {
   notice('已按历史位次由难到易排序')
 }
 
+function matchPlan() {
+  const current = plan.value
+  goRecommend('batch_type=' + encodeURIComponent(current.batch_type || '本科批') +
+    '&batch_sub_type=' + encodeURIComponent(current.batch_sub_type || ''))
+}
+
 function openFill() {
+  fillForm.replace_existing = false
+  fillForm.target_count = String(Math.min(20, availableSlots.value))
   filling.value = true
 }
 
 async function runAutoFill() {
   const count = Number(fillForm.target_count)
-  if (!Number.isInteger(count) || count < 1 || count > 45) {
-    return notice('生成数量需在 1–45 之间')
+  if (!availableSlots.value) return notice('当前方案已满，请新建方案或选择重建')
+  if (!Number.isInteger(count) || count < 1 || count > availableSlots.value) {
+    return notice('请输入 1–' + availableSlots.value + ' 之间的数量')
   }
+  if (fillForm.replace_existing && !(await confirmReplace(plan.value))) return
   state.plan = await request(
     path() + '/auto-fill',
     'POST',
@@ -863,6 +927,8 @@ function copy() {
 }
 </script>
 <style scoped>
+.plan-batches {display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 8px}
+.plan-batches .on {background:#205fe5;color:white}
 .strip {
   white-space: nowrap;
   margin: 12px 0;

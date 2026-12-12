@@ -410,3 +410,48 @@ def test_p0_security_versioned_limits_and_tie_break(client):
     k_b = tie_break_key(600, {"语文": 100, "数学": 145, "外语": 130, "物理": 85, "化学": 75, "生物": 65}, "物理", ["化学", "生物"])
     assert k_a > k_b  # 语数之和 250 > 245
 
+
+
+def test_batch_filter_options_and_multiselect(client):
+    with database.SessionLocal.begin() as db:
+        for i in (1, 2, 3, 6):
+            group = db.get(AdmissionGroup, i)
+            group.school_tags_json = [*group.school_tags_json, "民办" if i == 1 else "公办"]
+        group = db.get(AdmissionGroup, 7)
+        group.batch = "本科提前批"
+        group.batch_sub_type = "公安"
+    subject = dict(first_subject="物理", reselect_subjects=["生物", "地理"])
+    params = dict(**subject, batch_type="本科批")
+    opts = client.get("/api/filters", params=params).json()
+    assert opts["cities_by_province"]["安徽"] == ["合肥"]
+    assert "临床医学" not in opts["popular_majors"]
+    assert "公安" not in opts["admission_modes"]
+    assert set(opts["admission_modes"]) == {"普通招生", "中外合作办学"}
+    early = client.get("/api/filters", params={**subject, "batch_type": "本科提前批"}).json()
+    assert early["admission_modes"] == ["公安"]
+    assert early["cities_by_province"] == {"江苏": ["南京"]}
+
+    query = dict(**params, rank=100, major_names=["软件工程", "自动化"],
+                 school_levels=["211", "双非"], school_types=["公办"],
+                 locations=[{"province": "安徽"}, {"province": "江苏", "city": "南京"}],
+                 admission_modes=["普通招生"], page_size=1)
+    result = client.post("/api/recommend", json=query).json()
+    assert result["total"] == sum(result["gradient_counts"].values()) == 2
+    ids = {result["items"][0]["id"], client.post("/api/recommend", json={**query, "page": 2}).json()["items"][0]["id"]}
+    assert ids == {2, 6}
+    query.update(school_types=["民办"], admission_modes=["中外合作办学"])
+    assert client.post("/api/recommend", json=query).json()["items"][0]["id"] == 1
+    query.update(locations=[{"province": "江苏", "city": "合肥"}])
+    assert client.post("/api/recommend", json=query).json()["total"] == 0
+
+
+def test_batch_separation(client):
+    with database.SessionLocal.begin() as db:
+        db.get(AdmissionGroup, 2).batch = "高职专科批"
+    regular = create(client)
+    assert client.post(regular + "/items", json={"group_id": 2}).status_code == 422
+    plan = client.post("/api/plans", json={"plan_name": "专科", "batch_type": "高职专科批"}).json()
+    vocational = f"/api/plans/{plan['id']}"
+    assert client.post(vocational + "/items", json={"group_id": 1}).status_code == 422
+    assert add(client, vocational, 2)[0]["group_id"] == 2
+    assert not client.get(regular).json()["items"]

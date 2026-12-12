@@ -250,10 +250,10 @@ def sim_client(tmp_path, monkeypatch):
     engine.dispose()
 
 
-def _create_plan(client, user_id=1, name="测试方案"):
+def _create_plan(client, user_id=1, name="测试方案", **batch):
     from app.services import auth_service
     client.headers["Authorization"] = f"Bearer {auth_service.create_token(user_id)}"
-    r = client.post("/api/plans", json={"plan_name": name})
+    r = client.post("/api/plans", json={"plan_name": name, **batch})
     assert r.status_code == 201, r.text
     return r.json()["id"]
 
@@ -368,7 +368,8 @@ def test_5_order_inversion_count_and_suggested_order(sim_client):
 
 def test_6_no_obey_option_group_does_not_raise_high_disobey(sim_client):
     """场景6：免费医学定向组（allow_obey_adjustment=False）-> 不产生 disobey_adjustment high 警告"""
-    pid = _create_plan(sim_client, user_id=1, name="免费医学定向")
+    pid = _create_plan(sim_client, user_id=1, name="免费医学定向",
+                       batch_type="本科提前批", batch_sub_type="免费医学定向")
     item = _add_item(sim_client, pid, 101)
     sim_client.post(
         f"/api/plans/{pid}/items/{item['id']}/majors",
@@ -418,6 +419,11 @@ def test_9_batch_plan_limits_and_early_batch_mutex(sim_client):
     assert r1.status_code == 201, r1.text
     assert r1.json()["batch_limit"] == 1
     pid1 = r1.json()["id"]
+    with database.SessionLocal.begin() as db:
+        for gid in (11, 12):
+            group = db.get(AdmissionGroup, gid)
+            group.batch = "本科提前批"
+            group.batch_sub_type = "司法"
     _add_item(sim_client, pid1, 11)
     r_over = sim_client.post(f"/api/plans/{pid1}/items", json={"group_id": 12})
     assert r_over.status_code == 409

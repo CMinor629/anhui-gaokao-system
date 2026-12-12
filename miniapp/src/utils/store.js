@@ -1,8 +1,12 @@
 import { reactive } from 'vue'
+import { batchName, clearDrafts } from './batches'
 import { request, notice, getToken } from './request'
 
 export const state = reactive({
   token: getToken(),
+  trial: uni.getStorageSync('trial_profile') || null,
+  planAction: '',
+  planBatch: '',
   user: null,
   plans: [],
   plan: null,
@@ -18,6 +22,54 @@ export const state = reactive({
   }
 })
 
+const example = {
+  first_subject: '物理',
+  reselect_subjects: ['化学', '生物'],
+  score: 600,
+  rank: 27089,
+  year: 2025
+}
+
+export function activeProfile() {
+  return state.user || state.trial || example
+}
+
+export function setTrial(profile) {
+  state.trial = profile
+  uni.setStorageSync('trial_profile', profile)
+}
+
+export function preferences(user) {
+  return {
+    region: user.preferred_region || '',
+    max_tuition: user.budget_max ?? null,
+    exclude_risk_tags: [...(user.health_limits || [])]
+  }
+}
+
+export function confirmReplace(plan) {
+  if (!plan?.items.length) return Promise.resolve(true)
+  return new Promise((resolve) =>
+    uni.showModal({
+      title: '覆盖当前方案？',
+      content:
+        '这将删除「' +
+        plan.plan_name +
+        '」中已填的 ' +
+        plan.items.length +
+        ' 个志愿，且无法撤销。',
+      confirmText: '确认覆盖',
+      success: (res) => resolve(res.confirm),
+      fail: () => resolve(false)
+    })
+  )
+}
+
+export function planTool(action) {
+  state.planAction = action
+  goPlan()
+}
+
 let ticket = 0
 
 export function setSession(auth) {
@@ -27,6 +79,9 @@ export function setSession(auth) {
 }
 
 export function clearSession() {
+  clearDrafts()
+  state.planBatch = ''
+  state.planAction = ''
   state.token = ''
   state.user = null
   state.plans = []
@@ -40,7 +95,7 @@ export async function loadSession() {
   const token = getToken()
   state.token = token
   if (!token) {
-    state.user = null
+    if (state.user) clearSession()
     return null
   }
   try {
@@ -121,17 +176,52 @@ export function selected(id) {
   return !!state.plan?.items.some((i) => i.group_id === id)
 }
 
+export function sameBatch(plan, group) {
+  return (
+    plan?.batch_type === group.batch &&
+    (plan.batch_sub_type || '') === (group.batch_sub_type || '')
+  )
+}
+
+// Ask before changing the active plan, and never overwrite an existing batch.
+async function ensurePlan(group) {
+  if (sameBatch(state.plan, group)) return true
+  const matches = state.plans.filter((p) => sameBatch(p, group))
+  const label = batchName(group.batch, group.batch_sub_type)
+  const index = await new Promise((resolve) =>
+    uni.showActionSheet({
+      itemList: [
+        ...matches.slice(0, 5).map((p) => '切换至 ' + p.plan_name),
+        '新建 ' + label + ' 方案'
+      ],
+      success: (r) => resolve(r.tapIndex),
+      fail: () => resolve(-1)
+    })
+  )
+  if (index < 0) return false
+  if (index < Math.min(matches.length, 5)) {
+    await selectPlan(matches[index].id)
+  } else {
+    const plan = await request('/plans', 'POST', {
+      plan_name:
+        label + '方案' + (matches.length ? ' ' + (matches.length + 1) : ''),
+      batch_type: group.batch,
+      batch_sub_type: group.batch_sub_type || null
+    })
+    await refreshPlans(plan.id)
+  }
+  return sameBatch(state.plan, group)
+}
+
 export async function add(id, initialMajors = []) {
   if (!requireLogin()) return
   if (!state.plan) {
     await refreshPlans()
   }
-  if (!state.plan) {
-    notice('请先在志愿表中新建方案')
-    return
-  }
   if (selected(id)) return
   const group = await request('/groups/' + id, 'GET', undefined, '加载专业列表')
+  if (!(await ensurePlan(group))) return
+  if (selected(id)) return notice('该专业组已在所选方案中')
   const valid = new Set((group.majors_json || []).map((m) => m.name))
   const prePicked = Array.isArray(initialMajors)
     ? initialMajors.filter((n) => valid.has(n)).slice(0, 6)
@@ -165,7 +255,8 @@ export async function submitFillModal() {
     const result = await request('/plans/' + pid + '/items', 'POST', {
       group_id: modal.group.id,
       selected_majors: [...modal.selected],
-      obey_adjustment: modal.group.allow_obey_adjustment === false ? false : modal.obey,
+      obey_adjustment:
+        modal.group.allow_obey_adjustment === false ? false : modal.obey,
       advisor_comment: modal.comment.trim() || null
     })
     if (state.plan?.id === pid) state.plan = result
@@ -193,6 +284,10 @@ export function goMajors() {
 export function goAssistant() {
   uni.switchTab({ url: '/pages/assistant/index' })
 }
+export function goBatchPlan(batch) {
+  state.planBatch = batch
+  goPlan()
+}
 export function goPlan() {
   uni.switchTab({ url: '/pages/plan/index' })
 }
@@ -200,7 +295,9 @@ export function goMine() {
   uni.switchTab({ url: '/pages/mine/index' })
 }
 export function goRecommend(params = '') {
-  uni.navigateTo({ url: '/pages/recommend/index' + (params ? '?' + params : '') })
+  uni.navigateTo({
+    url: '/pages/recommend/index' + (params ? '?' + params : '')
+  })
 }
 export function goMajorSchools(name) {
   uni.navigateTo({
@@ -260,7 +357,8 @@ export function fmtTuition(minT, maxT) {
   const lo = Number(minT || 0)
   const hi = Number(maxT || 0)
   if (!lo && !hi) return '-'
-  const f = (v) => (v >= 10000 ? (v / 10000).toFixed(1).replace(/\.0$/, '') + '万' : v + '元')
+  const f = (v) =>
+    v >= 10000 ? (v / 10000).toFixed(1).replace(/\.0$/, '') + '万' : v + '元'
   return lo === hi ? f(lo) : `${f(lo)}–${f(hi)}`
 }
 

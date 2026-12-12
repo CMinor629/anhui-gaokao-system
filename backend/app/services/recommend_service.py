@@ -526,6 +526,29 @@ def sort_ranked_items(rows: list[tuple], sort_by: str):
     return sorted(rows, key=lambda r: (abs(r[2] - 1.0), r[0].min_rank, r[0].id))
 
 
+SCHOOL_TYPES = ("公办", "民办", "独立学院", "中外合作办学", "内地与港澳台地区合作办学", "境外高校独立办学")
+SCHOOL_LEVELS = ("985", "211", "双一流", "C9", "国重点", "省重点", "省属重点", "双非",
+                 "双高计划", "示范高职", "骨干高职", "保研资格", "乡村振兴人才培养优质校")
+
+
+def school_types(group) -> set[str]:
+    tags = set(group.school_tags_json or [])
+    if "公办专科" in tags:
+        tags.add("公办")
+    return tags.intersection(SCHOOL_TYPES)
+
+
+def admission_modes(group) -> list[str]:
+    # Only use declared subtypes and cooperation labels. Tuition alone is ambiguous.
+    modes = [group.batch_sub_type] if group.batch_sub_type else []
+    tags = set(group.school_tags_json or []) | set(group.risk_tags_json or [])
+    if tags & {"中外合作", "中外合办", "中外合作办学"}:
+        modes.append("中外合作办学")
+    if "内地与港澳台地区合作办学" in tags:
+        modes.append("内地与港澳台地区合作办学")
+    return modes or ["普通招生"]
+
+
 def recommend(db: Session, query: Recommendation):
     statement = select(AdmissionGroup).where(
         AdmissionGroup.year == query.year, AdmissionGroup.first_subject == query.first_subject
@@ -550,11 +573,27 @@ def recommend(db: Session, query: Recommendation):
     exclude_terms = split_terms(query.exclude_keyword)
     excluded_risks = set(query.exclude_risk_tags)
     matched: list[tuple] = []
+    provinces = {loc.province for loc in query.locations if not loc.city}
+    cities = {(loc.province, loc.city) for loc in query.locations if loc.city}
+    majors = set(query.major_names)
+    modes = set(query.admission_modes)
+    types = set(query.school_types)
+    levels = set(query.school_levels)
 
     for group in db.scalars(statement):
         if not eligible(group, query.first_subject, query.reselect_subjects):
             continue
         if not match_region(group.province, query.region):
+            continue
+        if query.locations and group.province not in provinces and (group.province, group.city) not in cities:
+            continue
+        if types and types.isdisjoint(school_types(group)):
+            continue
+        if levels and levels.isdisjoint(group.school_tags_json):
+            continue
+        if modes and modes.isdisjoint(admission_modes(group)):
+            continue
+        if majors and not any(major["name"] in majors for major in group.majors_json):
             continue
         if query.school_tag and query.school_tag not in group.school_tags_json:
             continue
@@ -584,6 +623,7 @@ def recommend(db: Session, query: Recommendation):
     items = [
         dict(
             Group.model_validate(group).model_dump(),
+            admission_modes=admission_modes(group),
             safety_factor=safety_factor,
             normalized_factor=norm_factor,
             equivalent_score_gap=eq_gap,

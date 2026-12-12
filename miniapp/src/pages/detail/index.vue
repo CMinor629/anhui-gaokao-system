@@ -1,4 +1,6 @@
 <template>
+  <view class="site-detail">
+    <SiteHeader current="detail" />
   <view class="page" v-if="g">
     <view class="panel">
       <view class="between">
@@ -182,8 +184,10 @@
     </view>
     <GroupFillModal />
   </view>
+  </view>
 </template>
 <script setup>
+import SiteHeader from '../../components/SiteHeader.vue'
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import GroupFillModal from '../../components/GroupFillModal.vue'
@@ -191,7 +195,7 @@ import { request, notice } from '../../utils/request'
 import {
   DATA_DISCLAIMER,
   state,
-  loadSession,
+  activeProfile, loadSession,
   refreshPlans,
   refreshFavorites,
   isFavorited,
@@ -242,7 +246,7 @@ function toggleMajor(name) {
 
 async function runMajorChance() {
   if (!g.value) return
-  const user = state.user
+  const user = activeProfile()
   const rank = user?.rank || 26000
   const subject = user?.first_subject || g.value.first_subject
   const year = user?.year || g.value.year || 2025

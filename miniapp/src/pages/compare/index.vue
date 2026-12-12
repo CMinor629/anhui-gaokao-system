@@ -1,59 +1,79 @@
 <template>
-  <view class="page">
-    <view class="between">
-      <text class="title">专业组横向对比</text>
-      <text class="sub">已选 {{ state.compare.length }} / 3</text>
-    </view>
-    <view v-if="groups.length < 2" class="panel empty">
-      <view>
-        {{
-          groups.length
-            ? '再选择一个专业组即可对比'
-            : '选择 2–3 个专业组开始对比'
-        }}
+  <view class="site-compare">
+    <SiteHeader current="compare" />
+    <view class="page">
+      <view class="between">
+        <text class="title">专业组横向对比</text>
+        <text class="sub">已选 {{ state.compare.length }} / 3</text>
       </view>
-      <view v-for="g in groups" :key="g.id">
-        {{ g.school_name }} {{ g.group_code }}组
-        <text class="link" @tap="remove(g.id)">移除</text>
-      </view>
-      <view class="actions">
-        <button class="btn" @tap="goRecommend()">去选校勾选</button>
-        <button class="primary" @tap="example">快捷示例对比</button>
-      </view>
-    </view>
-    <scroll-view v-else scroll-x class="table">
-      <view class="columns">
-        <view v-for="g in groups" :key="g.id" class="column">
-          <view class="head">
-            <view class="title">{{ g.school_name }}</view>
-            <text>{{ g.group_code }}组</text>
-            <button class="link" @tap="remove(g.id)">移除</button>
-          </view>
-          <view v-for="r in fields(g)" :key="r[0]" class="cell">
-            <view class="sub">{{ r[0] }}</view>
-            <view>{{ r[1] }}</view>
-          </view>
-          <button class="primary" :disabled="selected(g.id)" @tap="add(g.id)">
-            {{ selected(g.id) ? '已加入' : '加入志愿表' }}
-          </button>
+      <view v-if="groups.length < 2" class="panel empty">
+        <view>
+          {{
+            groups.length
+              ? '再选择一个专业组即可对比'
+              : '选择 2–3 个专业组开始对比'
+          }}
+        </view>
+        <view v-for="g in groups" :key="g.id">
+          {{ g.school_name }} {{ g.group_code }}组
+          <text class="link" @tap="remove(g.id)">移除</text>
+        </view>
+        <view class="actions">
+          <button class="btn" @tap="goRecommend()">去选校勾选</button>
+          <button class="primary" @tap="example">快捷示例对比</button>
         </view>
       </view>
-    </scroll-view>
-    <GroupFillModal />
+      <scroll-view v-else scroll-x class="table">
+        <view class="matrix" :style="{ minWidth: groups.length * 165 + 'px' }">
+          <view class="matrix-row">
+            <view class="cell" v-for="g in groups" :key="g.id">
+              <view class="school" @tap="detail(g.id)">
+                {{ g.school_name }} ›
+              </view>
+              <view class="sub">{{ g.group_code }}组 · {{ g.batch }}</view>
+              <button class="link" @tap="remove(g.id)">移除</button>
+            </view>
+          </view>
+          <view v-for="row in rows" :key="row.label">
+            <view class="metric">{{ row.label }}</view>
+            <view class="matrix-row">
+              <view class="cell" v-for="(value, i) in row.values" :key="i">
+                {{ value }}
+              </view>
+            </view>
+          </view>
+          <view class="matrix-row">
+            <view v-for="g in groups" :key="g.id" class="cell">
+              <button
+                class="primary"
+                :disabled="selected(g.id)"
+                @tap="add(g.id)"
+              >
+                {{ selected(g.id) ? '已加入' : '加入志愿表' }}
+              </button>
+            </view>
+          </view>
+        </view>
+      </scroll-view>
+      <GroupFillModal />
+    </view>
   </view>
 </template>
 <script setup>
-import { ref } from 'vue'
+import SiteHeader from '../../components/SiteHeader.vue'
+import { ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import GroupFillModal from '../../components/GroupFillModal.vue'
 import {
   state,
+  activeProfile,
   loadSession,
   refreshPlans,
   selected,
   toggle,
   add,
   fmt,
+  detail,
   goRecommend
 } from '../../utils/store'
 import { request, notice } from '../../utils/request'
@@ -79,7 +99,7 @@ async function remove(id) {
 }
 
 async function example() {
-  const u = state.user || (await loadSession())
+  const u = activeProfile()
   const r = await request('/recommend', 'POST', {
     rank: u?.rank || 26000,
     first_subject: u?.first_subject || '物理',
@@ -94,6 +114,14 @@ async function example() {
   if (state.compare.length < 2) notice('可选专业组不足两个')
   await load()
 }
+
+const rows = computed(() => {
+  const data = groups.value.map(fields)
+  return (data[0] || []).map(([label], index) => ({
+    label,
+    values: data.map((column) => column[index][1])
+  }))
+})
 
 function fields(g) {
   const fees = g.majors_json.map((m) => m.tuition)
@@ -121,30 +149,47 @@ onShow(async () => {
 .empty {
   margin-top: 16px;
 }
-.columns {
+.matrix {
+  background: white;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.matrix-row {
   display: flex;
-  width: max-content;
   align-items: stretch;
 }
-.column {
-  width: 158px;
-  background: white;
-  padding: 12px;
-  border: 1px solid #dfe6ef;
-}
-.head {
-  height: 92px;
-}
-.head .title {
+.school {
+  color: #164fae;
   font-size: 17px;
+  font-weight: bold;
+  cursor: pointer;
 }
 .cell {
-  min-height: 62px;
-  border-top: 1px solid #e5eaf1;
-  padding: 8px 0;
-  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  padding: 14px;
+  line-height: 1.7;
+}
+.cell + .cell {
+  border-left: 1px solid #e8edf5;
+}
+.metric {
+  padding: 8px 14px;
+  font-weight: 600;
+  background: #eaf1fc;
+  color: #425d81;
 }
 .empty .actions {
   justify-content: center;
+}
+@media (min-width: 980px) {
+  .cell,
+  .metric {
+    padding: 12px 24px;
+    font-size: 16px;
+  }
+  .school {
+    font-size: 20px;
+  }
 }
 </style>

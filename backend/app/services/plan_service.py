@@ -161,6 +161,10 @@ def add_item(
 ):
     group = require(db, AdmissionGroup, group_id)
     user = require(db, User, plan.user_id)
+    if group.batch != plan.batch_type:
+        raise HTTPException(422, f"专业组属于{group.batch}，请切换到对应批次的志愿表")
+    if plan.batch_sub_type and plan.batch_sub_type != group.batch_sub_type:
+        raise HTTPException(422, f"招生类别互斥，本方案只允许填报「{plan.batch_sub_type}」")
     current = rows(db, plan.id)
     if any(item.group_id == group_id for item, _ in current):
         raise HTTPException(409, "该专业组已在本方案中")
@@ -173,12 +177,6 @@ def add_item(
     if getattr(plan, "batch_type", "本科批") in ("本科提前批", "高职专科提前批"):
         new_sub = (getattr(group, "batch_sub_type", None) or "").strip()
         if new_sub:
-            plan_sub = (getattr(plan, "batch_sub_type", None) or "").strip()
-            if plan_sub and plan_sub != new_sub:
-                raise HTTPException(
-                    422,
-                    f"安徽提前批各类互斥：本方案批次为「{plan_sub}」，不能混报「{new_sub}」",
-                )
             existing_subs = {
                 (getattr(g, "batch_sub_type", None) or "").strip()
                 for _, g in current

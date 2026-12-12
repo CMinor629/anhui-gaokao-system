@@ -1,11 +1,13 @@
 <template>
+  <view class="site-assistant">
+    <SiteHeader current="assistant" />
   <view class="page assistant-page">
     <!-- 未登录引导 -->
     <view v-if="!state.user" class="panel empty">
       <view class="hero-icon" aria-label="AI 助手图标">✦</view>
       <view class="title" style="margin-bottom: 6px">AI 志愿规划助手</view>
       <view class="sub">
-        基于安徽 3+1+2 官方规则与确定性投档模拟引擎，按你的分数、批次与偏好直接生成可执行志愿表
+        使用 2025 年仿真数据，按你的分数、批次与偏好生成志愿草稿，供模拟练习。
       </view>
       <view class="actions" style="justify-content: center; margin-top: 14px">
         <button class="primary" @tap="goAuth">登录 / 注册</button>
@@ -235,9 +237,11 @@
       </view>
     </template>
   </view>
+  </view>
 </template>
 
 <script setup>
+import SiteHeader from '../../components/SiteHeader.vue'
 import { ref, computed, nextTick } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { request, notice } from '../../utils/request'
@@ -246,6 +250,7 @@ import {
   loadSession,
   demoLogin,
   refreshPlans,
+  confirmReplace,
   selectPlan,
   tone,
   fmt,
@@ -374,6 +379,7 @@ async function applyDraft(draft, createNew) {
   if (applying.value || !draft?.draft_items?.length) return
   applying.value = true
   try {
+    if (!createNew && !(await confirmReplace(state.plan))) return
     const items = draft.draft_items.map((d) => ({
       group_id: d.group_id,
       selected_majors: d.selected_majors || [],
@@ -633,6 +639,9 @@ onShow(async () => {
   background: #f8fafc;
 }
 .composer {
+  max-width: 900px;
+  margin: auto;
+  box-sizing: border-box;
   position: fixed;
   left: 0;
   right: 0;

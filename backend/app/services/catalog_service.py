@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -23,6 +23,10 @@ from app.schemas.business import (
 from app.services.recommend_service import (
     DISCLAIMER,
     MACRO_BUCKETS,
+    SCHOOL_LEVELS,
+    SCHOOL_TYPES,
+    school_types,
+    admission_modes,
     admission_probability,
     density_aware_factor,
     eligible,
@@ -67,10 +71,21 @@ def classify_major(name: str) -> str:
     return "其他"
 
 
-def filter_options(db: Session, year: int, first_subject: str | None = None) -> FilterOptions:
+def filter_options(
+    db: Session, year: int, first_subject: str | None = None, batch_type: str | None = None,
+    reselect_subjects: list[str] | None = None, batch_sub_type: str = "",
+) -> FilterOptions:
     stmt = select(AdmissionGroup).where(AdmissionGroup.year == year)
     if first_subject:
         stmt = stmt.where(AdmissionGroup.first_subject == first_subject)
+    if batch_type:
+        stmt = stmt.where(AdmissionGroup.batch == batch_type)
+    if batch_sub_type:
+        stmt = stmt.where(AdmissionGroup.batch_sub_type == batch_sub_type)
+    places = defaultdict(Counter)
+    types = set()
+    modes = Counter()
+    majors = Counter()
     provinces: set[str] = set()
     cities: set[str] = set()
     school_tags: set[str] = set()
@@ -78,6 +93,12 @@ def filter_options(db: Session, year: int, first_subject: str | None = None) -> 
     city_counts: dict[str, int] = defaultdict(int)
     province_counts: dict[str, int] = defaultdict(int)
     for group in db.scalars(stmt):
+        if reselect_subjects and first_subject and not eligible(group, first_subject, reselect_subjects):
+            continue
+        places[group.province][group.city] += 1
+        types.update(school_types(group))
+        modes.update(admission_modes(group))
+        majors.update({m["name"] for m in group.majors_json})
         provinces.add(group.province)
         cities.add(group.city)
         province_counts[group.province] += 1
@@ -85,7 +106,27 @@ def filter_options(db: Session, year: int, first_subject: str | None = None) -> 
         school_tags.update(group.school_tags_json or [])
         risk_tags.update(group.risk_tags_json or [])
 
+    categories = defaultdict(list)
+    for name in sorted(majors, key=lambda n: (-majors[n], n)):
+        categories[classify_major(name)].append(name)
+
+    # Municipalities store districts in city. A shortcut selects the whole municipality.
+    hot = Counter()
+    for province, city_map in places.items():
+        if province in {"北京", "上海", "天津", "重庆"}:
+            hot[province, ""] = province_counts[province]
+        else:
+            for city, count in city_map.items():
+                hot[province, city] = count
+    ranked = sorted(hot, key=lambda pair: (pair != ("安徽", "合肥"), -hot[pair], pair))
     return FilterOptions(
+        cities_by_province={p: sorted(cs, key=lambda c: (-cs[c], c)) for p, cs in places.items()},
+        hot_cities=[{"province": p, "city": c} for p, c in ranked[:12]],
+        admission_modes=sorted(modes, key=lambda k: (k != "普通招生", -modes[k], k)),
+        majors_by_category=dict(categories),
+        popular_majors=sorted(majors, key=lambda n: (-majors[n], n))[:12],
+        school_types=[t for t in SCHOOL_TYPES if t in types],
+        school_levels=[t for t in SCHOOL_LEVELS if t in school_tags],
         provinces=sorted(provinces, key=lambda p: (0 if p == "安徽" else 1, -province_counts[p], p)),
         cities=sorted(cities, key=lambda c: (0 if c == "合肥" else 1, -city_counts[c], c)),
         school_tags=sorted(school_tags, key=lambda t: (TAG_ORDER.get(t, 99), t)),

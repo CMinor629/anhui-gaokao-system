@@ -1,4 +1,6 @@
 <template>
+  <view class="site-auth">
+    <SiteHeader current="auth" />
   <view class="page">
     <view class="hero-brand">
       <view class="brand-title">皖志愿</view>
@@ -99,17 +101,20 @@
       <view class="between">
         <view>
           <view class="section" style="margin: 0">免注册快速体验</view>
-          <view class="sub">使用 600 分物理+化生示例档案完整体验全部功能</view>
+          <view class="sub">体验账号使用共享档案，请勿填写个人信息</view>
         </view>
         <button class="btn on" @tap="quickDemo">一键体验</button>
       </view>
     </view>
   </view>
+  </view>
 </template>
 <script setup>
+import SiteHeader from '../../components/SiteHeader.vue'
 import { ref, reactive } from 'vue'
 import { request, notice } from '../../utils/request'
 import {
+  state, goPlan, activeProfile,
   setSession,
   demoLogin,
   refreshPlans,
@@ -124,9 +129,9 @@ const form = reactive({
   password: '',
   nickname: '',
   phone: '',
-  score: '600',
-  first_subject: '物理',
-  reselect_subjects: ['化学', '生物']
+  score: String(activeProfile().score),
+  first_subject: activeProfile().first_subject,
+  reselect_subjects: [...activeProfile().reselect_subjects]
 })
 
 function toggleElective(s) {
@@ -170,13 +175,15 @@ async function submit() {
   setSession(auth)
   await Promise.all([refreshPlans(), refreshFavorites()])
   notice(mode.value === 'login' ? '登录成功' : '注册成功')
-  goHome()
+  if (state.planAction) goPlan()
+  else goHome()
 }
 
 async function quickDemo() {
   await demoLogin()
   notice('已进入演示体验账号')
-  goHome()
+  if (state.planAction) goPlan()
+  else goHome()
 }
 </script>
 <style scoped>

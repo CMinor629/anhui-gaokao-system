@@ -1,6 +1,12 @@
 <template>
+  <view class="site-schools">
+    <SiteHeader current="schools" />
   <view class="page">
-    <view class="panel">
+    <view class="between">
+      <view class="title">院校库</view>
+      <view class="sub">安徽招生 · 2025 仿真数据</view>
+    </view>
+    <view class="panel" style="margin-top: 14px">
       <input
         class="field"
         v-model="keyword"
@@ -20,13 +26,16 @@
             全部
           </button>
           <button
-            v-for="p in provinces"
+            v-for="p in showProvinces ? provinces : provinces.slice(0, 6)"
             :key="p"
             class="chip"
             :class="{ on: province === p }"
             @tap="province = p; load()"
           >
             {{ p }}
+          </button>
+          <button v-if="provinces.length > 6" class="link" @tap="showProvinces = !showProvinces">
+            {{ showProvinces ? '收起' : '更多' }}{{ !showProvinces && province && !provinces.slice(0,6).includes(province) ? ' · '+province : '' }}
           </button>
         </view>
       </view>
@@ -41,7 +50,7 @@
             全部
           </button>
           <button
-            v-for="t in tags"
+            v-for="t in showTags ? tags : tags.slice(0, 6)"
             :key="t"
             class="chip"
             :class="{ on: tag === t }"
@@ -49,13 +58,17 @@
           >
             {{ t }}
           </button>
+          <button v-if="tags.length > 6" class="link" @tap="showTags = !showTags">
+            {{ showTags ? '收起' : '更多' }}{{ !showTags && tag && !tags.slice(0,6).includes(tag) ? ' · '+tag : '' }}
+          </button>
         </view>
       </view>
     </view>
 
     <view class="section">院校列表（共 {{ schools.length }} 所）</view>
 
-    <view v-for="s in schools" :key="s.school_code" class="card">
+    <view class="catalog">
+    <view v-for="s in schools.slice(0,visible)" :key="s.school_code" class="card">
       <view @tap="toggleExpand(s.school_code)">
         <view class="between">
           <text class="school-name">{{ s.school_name }}</text>
@@ -99,10 +112,14 @@
       </view>
     </view>
 
-    <view v-if="!schools.length" class="empty">暂无匹配院校</view>
+    </view>
+    <button class="btn" v-if="schools.length > visible" @tap="visible+=24">加载更多院校</button>
+    <view v-if="!schools.length && !pending" class="empty">暂无匹配院校</view>
+  </view>
   </view>
 </template>
 <script setup>
+import SiteHeader from '../../components/SiteHeader.vue'
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { request } from '../../utils/request'
@@ -116,15 +133,29 @@ const tags = ref([])
 const schools = ref([])
 const expanded = ref('')
 const expandedDetail = ref(null)
+const visible = ref(24)
+const showProvinces = ref(false)
+const showTags = ref(false)
+const pending = ref(true)
+let revision = 0
 let timer
 
 async function load() {
   clearTimeout(timer)
-  const q = new URLSearchParams({ year: '2025' })
-  if (province.value) q.set('province', province.value)
-  if (tag.value) q.set('school_tag', tag.value)
-  if (keyword.value.trim()) q.set('keyword', keyword.value.trim())
-  schools.value = await request('/schools?' + q.toString(), 'GET', undefined, '')
+  const q = ['year=2025']
+  if (province.value) q.push('province=' + encodeURIComponent(province.value))
+  if (tag.value) q.push('school_tag=' + encodeURIComponent(tag.value))
+  if (keyword.value.trim()) q.push('keyword=' + encodeURIComponent(keyword.value.trim()))
+  const token = ++revision
+  pending.value = true
+  try {
+    const result = await request('/schools?' + q.join('&'), 'GET', undefined, '')
+    if (token !== revision) return
+    visible.value = 24
+    schools.value = result
+  } finally {
+    if (token === revision) pending.value = false
+  }
 }
 
 function later() {
@@ -139,7 +170,9 @@ async function toggleExpand(code) {
     return
   }
   expanded.value = code
-  expandedDetail.value = await request('/schools/' + code + '?year=2025', 'GET', undefined, '')
+  expandedDetail.value = null
+  const result = await request('/schools/' + code + '?year=2025', 'GET', undefined, '')
+  if (expanded.value === code) expandedDetail.value = result
 }
 
 onShow(async () => {

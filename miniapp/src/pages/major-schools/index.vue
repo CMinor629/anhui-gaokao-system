@@ -1,9 +1,12 @@
 <template>
+  <view class="site-major-schools">
+    <SiteHeader current="major-schools" />
   <view class="page">
     <view class="panel">
       <view class="between">
         <view>
           <view class="title">{{ majorName }}</view>
+          <view class="sub">{{activeProfile().first_subject}} / {{activeProfile().reselect_subjects.join('、')}} · {{activeProfile().score}} 分 · 仿真数据</view>
           <view class="sub">
             {{ category }} · 共 {{ total }} 个开设专业组（其中 {{ eligibleCount }} 组符合当前选科）
           </view>
@@ -59,7 +62,8 @@
       </view>
     </view>
 
-    <view v-for="g in items" :key="g.id" class="card">
+    <view class="catalog">
+    <view v-for="g in items.slice(0,visible)" :key="g.id" class="card">
       <view @tap="detail(g.id)">
         <view class="between">
           <view class="row">
@@ -82,8 +86,8 @@
         <view class="school">
           {{ g.school_name }}
           <text class="sub">{{ g.group_code }}组 ›</text>
-          <text v-if="g.campus_name" class="campus-tag">{{ g.campus_name }}</text>
-          <text v-if="g.batch_name && g.batch_name !== '普通本科批'" class="batch-tag">{{ g.batch_name }}</text>
+          <text v-if="g.campus" class="campus-tag">{{ g.campus }}</text>
+          <text v-if="g.batch && g.batch !== '本科批'" class="batch-tag">{{ g.batch }}</text>
         </view>
         <view class="sub">
           {{ g.province }} · {{ g.city }}　{{ g.school_tags_json.join(' · ') }}　选科：{{ g.first_subject }}/{{ g.reselect_req }}
@@ -120,26 +124,30 @@
         <button
           class="primary small-primary"
           :disabled="!g.eligible || selected(g.id)"
-          @tap="add(g.id)"
+          @tap="add(g.id,[majorName])"
         >
           {{ !g.eligible ? '选科不符' : selected(g.id) ? '已加入' : '＋ 加入志愿表' }}
         </button>
       </view>
     </view>
 
+    </view>
+    <button v-if="visible < items.length" class="btn" @tap="visible+=24">加载更多专业组</button>
     <view v-if="!items.length" class="empty">当前筛选条件下暂无开设该专业的院校组</view>
     <view class="disclaimer-bar">{{ PROB_DISCLAIMER }}</view>
     <GroupFillModal />
   </view>
+  </view>
 </template>
 <script setup>
+import SiteHeader from '../../components/SiteHeader.vue'
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import GroupFillModal from '../../components/GroupFillModal.vue'
 import { request } from '../../utils/request'
 import {
   state,
-  loadSession,
+  activeProfile, loadSession,
   refreshPlans,
   refreshFavorites,
   isFavorited,
@@ -161,6 +169,8 @@ const category = ref('')
 const total = ref(0)
 const eligibleCount = ref(0)
 const items = ref([])
+const visible = ref(24)
+let revision = 0
 const onlyEligible = ref(false)
 const region = ref('')
 const macro = ref('全部')
@@ -174,7 +184,8 @@ const sortOptions = [
 
 async function load() {
   if (!majorName.value) return
-  const user = state.user || (await loadSession())
+  const token = ++revision
+  const user = activeProfile()
   const res = await request('/majors/groups', 'POST', {
     major_name: majorName.value,
     first_subject: user?.first_subject || '物理',
@@ -185,6 +196,8 @@ async function load() {
     macro_gradient: macro.value,
     sort_by: sortBy.value
   }, '')
+  if (token !== revision) return
+  visible.value = 24
   category.value = res.category
   total.value = res.total
   eligibleCount.value = res.eligible_count

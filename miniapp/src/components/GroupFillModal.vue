@@ -11,6 +11,7 @@
           </view>
           <text class="close-x" @tap="closeFillModal">✕</text>
         </view>
+        <view class="sub" style="margin-top: 4px">填入「{{state.plan?.plan_name}}」 · {{modal.group.batch}} {{modal.group.batch_sub_type || ''}}</view>
         <view class="sub" style="margin-top: 4px">
           {{ modal.group.province }} · {{ modal.group.city }}　2025 最低 {{ modal.group.min_score }} 分 /
           位次 {{ fmt(modal.group.min_rank) }}　选科：{{ modal.group.first_subject }}/{{ modal.group.reselect_req }}

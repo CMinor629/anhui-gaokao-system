@@ -135,7 +135,19 @@ class EquivalentRankResponse(Output):
     reason: str = ""
 
 
+class Location(Request):
+    province: str = Field(min_length=1, max_length=64)
+    city: str = Field(default="", max_length=64)
+
+
 class FilterOptions(Output):
+    cities_by_province: dict[str, list[str]]
+    hot_cities: list[Location]
+    majors_by_category: dict[str, list[str]]
+    popular_majors: list[str]
+    admission_modes: list[str]
+    school_types: list[str]
+    school_levels: list[str]
     provinces: list[str]
     cities: list[str]
     school_tags: list[str]
@@ -154,6 +166,11 @@ class Recommendation(Request):
     province: str = ""
     city: str = ""
     school_tag: str = ""
+    locations: list[Location] = Field(default_factory=list)
+    major_names: list[str] = Field(default_factory=list)
+    admission_modes: list[str] = Field(default_factory=list)
+    school_types: list[str] = Field(default_factory=list)
+    school_levels: list[str] = Field(default_factory=list)
     keyword: str = ""
     exclude_keyword: str = ""
     max_tuition: int | None = Field(default=None, ge=0)
@@ -237,6 +254,7 @@ class RiskWarning(Output):
 
 
 class RankedGroup(Group):
+    admission_modes: list[str] = Field(default_factory=list)
     safety_factor: float
     normalized_factor: float = 1.0
     equivalent_score_gap: float = 0.0

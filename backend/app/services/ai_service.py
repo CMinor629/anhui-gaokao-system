@@ -638,8 +638,8 @@ def apply_plan_draft(db: Session, user: User, req: AssistantApplyRequest) -> Pla
         plan = plan_service.require(db, VolunteerPlan, req.plan_id, lock=True)
         if plan.user_id != user.id:
             raise HTTPException(403, "无权操作其他用户的志愿方案")
-        plan.batch_type = req.batch_type
-        plan.batch_sub_type = req.batch_sub_type
+        if plan.batch_type != req.batch_type or (plan.batch_sub_type or "") != (req.batch_sub_type or ""):
+            raise HTTPException(422, "草稿与当前方案的批次或类别不同，请选择新建方案")
         if req.replace_existing:
             db.execute(delete(VolunteerPlanItem).where(VolunteerPlanItem.plan_id == plan.id))
             db.flush()

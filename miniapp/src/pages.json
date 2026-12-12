@@ -3,6 +3,9 @@
     {
       "path": "pages/index/index",
       "style": {
+        // #ifdef H5
+        "navigationStyle": "custom",
+        // #endif
         "navigationBarTitleText": "皖志愿 · 首页"
       }
     },

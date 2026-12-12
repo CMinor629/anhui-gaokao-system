@@ -15,7 +15,7 @@ uni-page-body {
 .page {
   padding: 16px 15px 95px;
   box-sizing: border-box;
-  max-width: 430px;
+  max-width: 960px;
   margin: auto;
 }
 @media (min-width: 768px) {
@@ -194,7 +194,9 @@ uni-page-body {
 }
 .dialog {
   width: 82%;
-  max-width: 338px;
+  max-width: 380px;
+  max-height: 80vh;
+  overflow-y: auto;
   background: white;
   padding: 20px;
   border-radius: 16px;
@@ -222,7 +224,7 @@ uni-page-body {
   bottom: 0;
   left: 0;
   right: 0;
-  max-width: 430px;
+  max-width: 960px;
   margin: auto;
   box-sizing: border-box;
   background: white;
@@ -308,25 +310,26 @@ uni-page-body {
   box-shadow: 0 2px 8px rgba(23, 57, 89, 0.04);
 }
 /* #ifdef H5 */
-html,
-body {
-  background: #e7ecf2;
+html, body, uni-page-wrapper {
+  background: #f4f7fb;
 }
-uni-app,
-uni-page,
-uni-page-head .uni-page-head,
-uni-tabbar .uni-tabbar {
-  max-width: 430px;
-  margin-left: auto;
-  margin-right: auto;
-}
-uni-page-head .uni-page-head,
-uni-tabbar .uni-tabbar {
-  left: 0;
-  right: 0;
-}
-uni-page-wrapper {
-  background: #f5f7fa;
+@media (min-width: 980px) {
+  uni-tabbar, uni-page-head { display: none !important; }
+  uni-page-wrapper { --window-bottom: 0px; --window-top: 0px; }
+  .page { width: 92%; max-width: 1180px; padding: 26px 0 110px; }
+  .card, .panel { border-color: #e7edf5; padding: 22px; margin-bottom: 18px; }
+  .title { font-size: 24px; }
+  .section { font-size: 19px; }
+  .chip, .small, .sub, .link { font-size: 14px; }
+  .field { height: 44px; background: #fff; }
+  .chip:hover, .btn:hover, .small:hover { background: #dfebff; color: #1457d8; }
+  .primary:hover { background: #174dcc; }
+  .fixed { max-width: 1180px; border-top: 1px solid #e7edf5; }
+  .catalog { display: grid; gap: 16px; grid-template-columns: repeat(2,minmax(0,1fr)); align-items:start; margin-bottom: 20px; }
+  .catalog .card { cursor: pointer; margin: 0; }
+  .catalog .card:hover { border-color: #a8c8fd; }
+  .site-auth .page { max-width: 510px; }
+  .site-mine .page, .site-assistant .page, .site-detail .page, .site-detail .fixed { max-width: 900px; }
 }
 uni-tabbar .uni-tabbar__label {
   font-size: 12px !important;

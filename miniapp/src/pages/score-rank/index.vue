@@ -1,4 +1,6 @@
 <template>
+  <view class="site-score-rank">
+    <SiteHeader current="score-rank" />
   <view class="page">
     <view class="disclaimer-bar">
       ⓘ {{ DATA_DISCLAIMER }}
@@ -117,12 +119,14 @@
       </view>
     </template>
   </view>
+  </view>
 </template>
 <script setup>
+import SiteHeader from '../../components/SiteHeader.vue'
 import { ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { request, notice } from '../../utils/request'
-import { DATA_DISCLAIMER, state, loadSession, fmt } from '../../utils/store'
+import { DATA_DISCLAIMER, activeProfile, loadSession, fmt } from '../../utils/store'
 
 const subject = ref('物理')
 const scoreInput = ref('600')
@@ -149,8 +153,8 @@ async function query() {
     'score=' + s,
     'span=10'
   ]
-  if (state.user?.reselect_subjects?.length === 2) {
-    for (const sub of state.user.reselect_subjects) {
+  if (activeProfile().reselect_subjects?.length === 2) {
+    for (const sub of activeProfile().reselect_subjects) {
       params.push('reselect_subjects=' + encodeURIComponent(sub))
     }
   }
@@ -172,7 +176,8 @@ async function query() {
 }
 
 onShow(async () => {
-  const user = state.user || (await loadSession())
+  await loadSession()
+  const user = activeProfile()
   if (user) {
     subject.value = user.first_subject
     scoreInput.value = String(user.score)

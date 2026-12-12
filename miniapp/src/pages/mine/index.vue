@@ -1,4 +1,6 @@
 <template>
+  <view class="site-mine">
+    <SiteHeader current="mine" />
   <view class="page">
     <view v-if="!state.user" class="panel empty">
       <view class="title" style="margin-bottom: 6px">欢迎使用皖志愿</view>
@@ -134,8 +136,10 @@
       </view>
     </template>
   </view>
+  </view>
 </template>
 <script setup>
+import SiteHeader from '../../components/SiteHeader.vue'
 import { reactive } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { request, notice } from '../../utils/request'
@@ -208,6 +212,9 @@ async function saveProfile() {
     'POST',
     {
       nickname: draft.nickname.trim(),
+      year: state.user.year,
+      foreign_language: state.user.foreign_language,
+      single_subject_scores: state.user.single_subject_scores,
       score,
       first_subject: draft.first_subject,
       reselect_subjects: draft.reselect_subjects,

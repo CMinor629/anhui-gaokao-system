@@ -184,8 +184,13 @@ def score_rank_range(
 
 
 @router.get("/filters", response_model=schema.FilterOptions)
-def filter_options(db: Read, year: int = 2025, first_subject: schema.Subject | None = None):
-    return catalog_service.filter_options(db, year, first_subject)
+def filter_options(
+    db: Read, year: int = 2025, first_subject: schema.Subject | None = None,
+    batch_type: schema.BatchType | None = None,
+    reselect_subjects: Annotated[schema.Electives | None, Query()] = None,
+    batch_sub_type: str = "",
+):
+    return catalog_service.filter_options(db, year, first_subject, batch_type, reselect_subjects, batch_sub_type)
 
 
 @router.get("/majors/categories", response_model=schema.MajorCatalogResponse)

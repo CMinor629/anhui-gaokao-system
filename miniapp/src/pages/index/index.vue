@@ -1,170 +1,298 @@
 <template>
-  <view class="page">
-    <view class="between mast">
-      <view>
-        <text class="brand">皖志愿</text>
-        <text class="tag-pill">安徽 3+1+2</text>
-      </view>
-      <button v-if="state.user" class="small on" @tap="goMine">
-        {{ state.user.nickname || state.user.username }} ›
-      </button>
-      <button v-else class="small primary" @tap="goAuth">登录 / 注册</button>
-    </view>
-
-    <!-- 考生档案主卡 -->
-    <view v-if="state.user" class="profile" @tap="goMine">
-      <image class="campus" src="/static/campus.png" mode="aspectFit" />
-      <view class="between foreground">
-        <text>{{ state.user.nickname || state.user.username }} · 考生档案</text>
-        <text class="edit">修改成绩与偏好 ›</text>
-      </view>
-      <view class="scoreline">
-        <text class="score">{{ state.user.score }}</text>
-        分
-        <text class="rank">省位次 {{ fmt(state.user.rank) }}</text>
-      </view>
-      <view class="subjects">
-        {{ state.user.first_subject }} / {{ state.user.reselect_subjects.join(' · ') }}
-        <text v-if="state.user.preferred_region"> · {{ state.user.preferred_region }}</text>
-        <text v-if="state.user.budget_max"> · 学费≤{{ state.user.budget_max }}</text>
-      </view>
-      <view v-if="batchStatus" class="batch-pill" :class="batchStatus.cls">
-        {{ batchStatus.text }}
-      </view>
-    </view>
-
-    <view v-else class="profile guest">
-      <image class="campus" src="/static/campus.png" mode="aspectFit" />
-      <view class="foreground">
-        <view class="guest-title">科学填报安徽 45 个平行志愿</view>
-        <view class="subjects">
-          登录/注册保存成绩与多套方案，或一键体验 600 分示例档案
+  <view class="home">
+    <SiteHeader current="index" />
+    <view class="hero">
+      <image
+        class="panorama"
+        src="/static/anhui-campus.jpg"
+        mode="scaleToFill"
+      />
+      <view class="wrap headline">
+        <view class="eyebrow">
+          安徽 3+1+2 新高考
+          <text>·</text>
+          2025 仿真数据
         </view>
-        <view class="actions" style="margin-top: 12px">
-          <button class="guest-btn solid" @tap="goAuth">登录 / 注册</button>
-          <button class="guest-btn ghost" @tap="tryDemo">一键体验</button>
+        <view class="heading">
+          高考志愿
+          <text>智能填报</text>
+        </view>
+        <view class="search">
+          <image src="/static/nav/search.png" />
+          <input
+            v-model="keyword"
+            placeholder="搜索院校名称或专业"
+            confirm-type="search"
+            @confirm="search"
+          />
+          <button class="flat search-action" @tap="search">搜索</button>
         </view>
       </view>
     </view>
-
-    <!-- 核心功能金刚区（8 宫格） -->
-    <view class="panel grid-panel">
-      <view class="grid">
-        <view
-          v-for="item in entries"
-          :key="item.key"
-          class="grid-item"
-          @tap="item.action()"
-        >
-          <view class="grid-icon" :style="{ background: item.bg, color: item.color }">
-            {{ item.icon }}
-          </view>
-          <view class="grid-name">{{ item.name }}</view>
-          <view class="grid-desc">{{ item.desc }}</view>
-        </view>
-      </view>
-    </view>
-
-    <!-- 当前志愿方案进度条 -->
-    <view v-if="state.user && state.plan" class="panel" @tap="goPlan">
-      <view class="between">
-        <view>
-          <text class="section" style="margin: 0">当前方案 · {{ state.plan.plan_name }}</text>
-          <view class="sub">
-            已填 {{ state.plan.items.length }} / 45 志愿 · 支持一键防倒挂与 Excel 导出
-          </view>
-        </view>
-        <text class="link">去管理 ›</text>
-      </view>
-      <view class="meter">
-        <view :style="{ width: (100 * state.plan.items.length) / 45 + '%' }" />
-      </view>
-    </view>
-
-    <!-- 热门专业直达 -->
-    <view class="between section">
-      <text>按热门专业选学校</text>
-      <text class="link" @tap="goMajors">全部专业分类 ›</text>
-    </view>
-    <view class="panel">
-      <view class="chips">
-        <button
-          v-for="m in hotMajors"
-          :key="m.name"
-          class="chip major-chip"
-          @tap="goMajorSchools(m.name)"
-        >
-          {{ m.name }}
-          <text class="sub">({{ m.group_count }}组)</text>
-        </button>
-      </view>
-    </view>
-
-    <!-- 为你精选推荐预览 -->
-    <view class="between section">
-      <text>
-        为你精选（最贴合位次）
-        <text class="sub" v-if="previewTotal">共 {{ previewTotal }} 组可报</text>
-      </text>
-      <text class="link" @tap="goRecommend()">查看全部 ›</text>
-    </view>
-    <view v-for="g in preview" :key="g.id" class="card">
-      <view @tap="detail(g.id)">
-        <view class="between">
-          <view class="row">
-            <text class="badge" :class="tone(g.gradient_tag)">
-              {{ g.gradient_tag }}
-            </text>
-            <text class="gap-pill" v-if="g.equivalent_score_gap !== undefined">
-              {{ gapText(g.equivalent_score_gap) }}
-            </text>
-          </view>
-          <text
-            v-if="g.admission_probability !== undefined"
-            class="prob-pill"
-            :class="probTone(g.admission_probability)"
-            @tap.stop="showProbDisclaimer"
+    <view class="wrap body-wrap">
+      <view class="sheet calculator">
+        <view class="batch-links">
+          <button
+            v-for="s in sections"
+            :key="s.key"
+            class="flat batch-entry"
+            :class="{ chosen: sectionFor(batch).key === s.key }"
+            @tap="enter(s.batches[0])"
           >
-            参考概率 {{ g.admission_probability }}% <text class="info-icon">ⓘ</text>
-          </text>
+            {{ s.label }}填报
+            <text>›</text>
+          </button>
         </view>
-        <view class="school">
-          {{ g.school_name }}
-          <text v-if="g.campus && g.campus !== '主校区'" class="campus-tag">{{ g.campus }}</text>
-          <text v-if="g.batch && g.batch !== '本科批'" class="batch-tag">
-            {{ g.batch_sub_type ? '提前批-' + g.batch_sub_type : g.batch }}
-          </text>
-          <text class="sub"> {{ g.group_code }}组 ›</text>
+        <view class="formpart score-part">
+          <view class="label">
+            高考分数
+            <text class="hint">
+              {{ state.user ? '当前档案' : state.trial ? '试算' : '示例' }}
+            </text>
+          </view>
+          <view class="score-field">
+            <input
+              aria-label="高考分数"
+              type="number"
+              maxlength="3"
+              v-model="draft.score"
+              @confirm="submit"
+            />
+            <text>分</text>
+          </view>
         </view>
-        <view class="sub">
-          {{ g.province }} · {{ g.city }}　{{ g.school_tags_json.join(' · ') }}　最低 {{ g.min_score }} 分 / {{ fmt(g.min_rank) }} 名
+        <view class="formpart first">
+          <view class="label">首选科目</view>
+          <view class="choice-row">
+            <button
+              v-for="s in ['物理', '历史']"
+              :key="s"
+              class="flat pick"
+              :class="{ chosen: draft.first_subject === s }"
+              @tap="draft.first_subject = s"
+            >
+              {{ s }}
+            </button>
+          </view>
         </view>
-        <view class="majors-line">{{ g.majors_json.map((m) => m.name).join('、') }}</view>
+        <view class="formpart electives">
+          <view class="label">
+            再选科目
+            <text class="hint">选 2 门</text>
+          </view>
+          <view class="choice-row">
+            <button
+              v-for="s in subjects"
+              :key="s"
+              class="flat pick"
+              :class="{ chosen: draft.reselect_subjects.includes(s) }"
+              @tap="elect(s)"
+            >
+              {{ s }}
+            </button>
+          </view>
+        </view>
+        <button class="flat start" :disabled="busy" @tap="submit">
+          {{ sectionFor(batch).label }}选校
+          <image src="/static/nav/arrow.png" />
+        </button>
       </view>
-      <view class="actions sep">
-        <button class="small" @tap="toggleFavorite(g.id)">
-          {{ isFavorited(g.id) ? '★ 已收藏' : '☆ 收藏' }}
-        </button>
-        <button class="small" @tap="toggle(g.id)">
-          {{ state.compare.includes(g.id) ? '✓ 已对比' : '对比' }}
-        </button>
-        <button class="primary small-primary" :disabled="selected(g.id)" @tap="add(g.id)">
-          {{ selected(g.id) ? '已加入' : '＋ 加入志愿表' }}
-        </button>
+      <view class="main-grid">
+        <view class="sheet results">
+          <view class="spread">
+            <view class="choice-row">
+              <view class="block-title">院校推荐</view>
+              <picker
+                :range="batches"
+                :value="batchIndex"
+                @change="changeBatch"
+              >
+                <view class="batch-picker">{{ batches[batchIndex] }} ▾</view>
+              </picker>
+            </view>
+            <button class="flat more" @tap="openList">全部筛选　›</button>
+          </view>
+          <view class="context">
+            {{
+              state.user ? '我的档案' : state.trial ? '试算结果' : '示例推荐'
+            }}
+            · {{ profile.first_subject }} /
+            {{ profile.reselect_subjects.join('、') }} · {{ profile.score }} 分
+            · 省位次 {{ fmt(profile.rank) }}
+          </view>
+          <view
+            v-if="line && (state.user || state.trial)"
+            class="context"
+            @tap="goScoreRank"
+          >
+            模拟本科线 {{ line.score }} 分 ·
+            {{ profile.score >= line.score ? '高出' : '低于' }}
+            {{ Math.abs(profile.score - line.score) }} 分
+            <text v-if="profile.score < line.score" class="alerts">
+              · 可切换至高职专科批
+            </text>
+            <text v-if="profile.budget_max">
+              · 年学费 ≤ {{ profile.budget_max }} 元
+            </text>
+          </view>
+          <view class="bands">
+            <button
+              class="flat band"
+              v-for="t in bands"
+              :key="t"
+              :class="{ active: tab === t }"
+              @tap="changeTab(t)"
+            >
+              {{ t }}
+              <text>{{ t === '全部' ? sum : counts[t] || 0 }}</text>
+            </button>
+          </view>
+          <view v-if="error" class="empty" @tap="loadPreview">
+            数据加载失败，点击重试
+          </view>
+          <view v-else-if="loading" class="empty">正在匹配专业组…</view>
+          <view v-else-if="!preview.length" class="empty">
+            该梯度暂无匹配结果，请尝试其他梯度
+          </view>
+          <view v-for="g in preview" :key="g.id" class="result">
+            <view class="group" @tap="detail(g.id)">
+              <view class="school-line">
+                <text class="band-mark" :class="tone(g.gradient_tag)">
+                  {{ g.macro_gradient }}
+                </text>
+                <text class="school-name">{{ g.school_name }}</text>
+                <text class="code">{{ g.group_code }}组</text>
+                <text v-if="g.batch && g.batch !== '本科批'" class="batch-tag">
+                  {{ g.batch
+                  }}{{ g.batch_sub_type ? ' · ' + g.batch_sub_type : '' }}
+                </text>
+              </view>
+              <view class="meta">
+                {{ g.province }} · {{ g.city }}　{{
+                  g.school_tags_json.slice(0, 3).join(' / ')
+                }}　{{
+                  g.reselect_req === '不限'
+                    ? '再选不限'
+                    : '须选' + g.reselect_req
+                }}
+              </view>
+              <view v-if="g.campus && g.campus !== '主校区'" class="alerts">
+                {{ g.campus }}
+              </view>
+              <view class="subject-line">
+                {{ g.majors_json.map((m) => m.name).join('、') }}
+              </view>
+              <view class="alerts" v-if="g.risk_tags_json.length">
+                {{ g.risk_tags_json.join(' · ') }}
+              </view>
+            </view>
+            <view class="stat">
+              <text>{{ g.min_score }}</text>
+              最低分
+            </view>
+            <view class="stat">
+              <text>{{ fmt(g.min_rank) }}</text>
+              最低位次
+            </view>
+            <view class="options">
+              <button
+                class="flat add"
+                :disabled="selected(g.id)"
+                @tap="add(g.id)"
+              >
+                {{ selected(g.id) ? '已加入' : '＋ 加志愿' }}
+              </button>
+              <view class="choice-row">
+                <button class="flat text-op" @tap="toggle(g.id)">
+                  {{ state.compare.includes(g.id) ? '已选对比' : '对比' }}
+                </button>
+                <button class="flat text-op" @tap="toggleFavorite(g.id)">
+                  {{ isFavorited(g.id) ? '已收藏' : '收藏' }}
+                </button>
+              </view>
+            </view>
+          </view>
+          <button class="flat all" @tap="openList">
+            查看{{ tab }}专业组（{{ tab === '全部' ? sum : counts[tab] || 0 }}）
+            ›
+          </button>
+        </view>
+        <view class="rail">
+          <view class="sheet tools">
+            <view class="block-title">填报工具</view>
+            <view class="tool-grid">
+              <button
+                class="flat tool"
+                v-for="(t, i) in tools"
+                :key="t.icon"
+                @tap="useTool(i)"
+              >
+                <view class="symbol" :class="t.icon">
+                  <image :src="'/static/nav/' + t.icon + '.png'" />
+                </view>
+                {{ t.name
+                }}{{
+                  t.icon === 'compare' && state.compare.length
+                    ? ' (' + state.compare.length + ')'
+                    : ''
+                }}
+              </button>
+            </view>
+          </view>
+          <view class="sheet plan-link" v-if="state.plan" @tap="goPlan">
+            <view class="spread">
+              <view class="block-title">我的志愿表</view>
+              <text>去管理 ›</text>
+            </view>
+            <view class="context">
+              {{ state.plan.plan_name }} · 已填 {{ state.plan.items.length }} /
+              {{ state.plan.batch_limit || 45 }}
+            </view>
+            <view class="meter">
+              <view
+                :style="{
+                  width:
+                    (100 * state.plan.items.length) /
+                      (state.plan.batch_limit || 45) +
+                    '%'
+                }"
+              />
+            </view>
+          </view>
+          <view v-if="hotMajors.length" class="sheet popular">
+            <view class="spread">
+              <view class="block-title">热门专业</view>
+              <button class="flat more" @tap="goMajors">专业库 ›</button>
+            </view>
+            <button
+              v-for="(m, i) in hotMajors"
+              :key="m.name"
+              class="flat major"
+              @tap="goMajorSchools(m.name)"
+            >
+              <text class="order">{{ i + 1 }}</text>
+              {{ m.name }}
+              <text class="amount">{{ m.group_count }} 组</text>
+            </button>
+          </view>
+          <button v-if="!state.user" class="flat all demo" @tap="tryDemo">
+            体验演示账号 ›
+          </button>
+        </view>
       </view>
-    </view>
-
-    <view class="disclaimer-bar" style="margin-top: 10px">
-      ⓘ {{ DATA_DISCLAIMER }}
+      <view class="foot">{{ DATA_DISCLAIMER }}</view>
     </view>
     <GroupFillModal />
   </view>
 </template>
+
 <script setup>
-import { ref } from 'vue'
+import { reactive, ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import { sections, sectionFor } from '../../utils/batches'
+import { request, notice } from '../../utils/request'
+import SiteHeader from '../../components/SiteHeader.vue'
 import GroupFillModal from '../../components/GroupFillModal.vue'
-import { request } from '../../utils/request'
 import {
   DATA_DISCLAIMER,
   state,
@@ -179,9 +307,6 @@ import {
   toggle,
   detail,
   tone,
-  probTone,
-  gapText,
-  showProbDisclaimer,
   fmt,
   goRecommend,
   goMajors,
@@ -190,238 +315,213 @@ import {
   goScoreRank,
   goPlan,
   goCompare,
+  goAssistant,
   goFavorites,
-  goMine,
-  goAuth
+  activeProfile,
+  setTrial,
+  planTool,
+  preferences
 } from '../../utils/store'
 
+const keyword = ref('')
+const subjects = ['化学', '生物', '思想政治', '地理']
+const bands = ['全部', '难冲', '冲', '稳', '保', '超保']
+const profile = computed(activeProfile)
+const draft = reactive({ score: '', first_subject: '', reselect_subjects: [] })
+const batches = [
+  '本科批',
+  '本科提前批',
+  '专项计划',
+  '高职专科批',
+  '高职专科提前批'
+]
+const batchIndex = ref(0)
+const batch = computed(() => batches[batchIndex.value])
+function enter(value) {
+  batchIndex.value = batches.indexOf(value)
+  tab.value = '全部'
+  loadPreview()
+  submit('batch_type=' + encodeURIComponent(value))
+}
+const line = ref(null)
+function changeBatch(e) {
+  batchIndex.value = Number(e.detail.value)
+  tab.value = '全部'
+  loadPreview()
+}
+const tab = ref('全部')
+const counts = ref({})
+const sum = computed(() =>
+  Object.values(counts.value).reduce((a, b) => a + b, 0)
+)
 const hotMajors = ref([])
 const preview = ref([])
-const previewTotal = ref(0)
-const batchStatus = ref(null)
-
-const entries = [
-  { key: 'rec', icon: '选', name: '智能选校', desc: '冲稳保精准筛', bg: '#e8f0fe', color: '#1d4ed8', action: () => goRecommend() },
-  { key: 'maj', icon: '专', name: '按专业选校', desc: '学科分类查校', bg: '#ecfdf5', color: '#047857', action: () => goMajors() },
-  { key: 'sch', icon: '校', name: '查大学', desc: '院校与专业组', bg: '#fef3c7', color: '#b45309', action: () => goSchools() },
-  { key: 'sr', icon: '位', name: '一分一段', desc: '位次涨跌模拟', bg: '#f3e8ff', color: '#7e22ce', action: () => goScoreRank() },
-  { key: 'auto', icon: '表', name: '一键生成', desc: '45志愿草稿', bg: '#ffe4e6', color: '#be123c', action: () => goPlan() },
-  { key: 'cmp', icon: '比', name: '院校对比', desc: '同屏看优劣', bg: '#e0f2fe', color: '#0369a1', action: () => goCompare() },
-  { key: 'fav', icon: '藏', name: '备选收藏', desc: '心仪院校篮', bg: '#fef9c3', color: '#a16207', action: () => goFavorites() },
-  { key: 'ai', icon: '诊', name: '体检与AI', desc: '8项防退档', bg: '#e0e7ff', color: '#4338ca', action: () => goPlan() }
+const busy = ref(false)
+const loading = ref(true)
+const error = ref(false)
+let revision = 0
+const tools = [
+  { icon: 'building', name: '查大学', action: goSchools },
+  { icon: 'book', name: '查专业', action: goMajors },
+  { icon: 'chart', name: '一分一段', action: goScoreRank },
+  { icon: 'compare', name: '院校对比', action: goCompare },
+  { icon: 'pen', name: '生成草稿', action: () => planTool('draft') },
+  { icon: 'checked', name: '风险体检', action: () => planTool('risk') },
+  { icon: 'spark', name: 'AI 助手', action: goAssistant },
+  { icon: 'star', name: '我的收藏', action: goFavorites }
 ]
-
-async function loadHomeData() {
-  const user = await loadSession()
-  if (user) {
-    await Promise.all([refreshPlans(), refreshFavorites()])
-  }
-  const subject = user?.first_subject || '物理'
-  const electives = user?.reselect_subjects || ['化学', '生物']
-  const rank = user?.rank || 26000
-
-  const [cat, rec, lines] = await Promise.all([
-    request('/majors/categories?year=2025&first_subject=' + encodeURIComponent(subject), 'GET', undefined, ''),
-    request('/recommend', 'POST', {
-      first_subject: subject,
-      reselect_subjects: electives,
-      rank,
-      sort_by: 'fit',
-      page: 1,
-      page_size: 4
-    }, ''),
-    request('/batch-line?year=2025&first_subject=' + encodeURIComponent(subject), 'GET', undefined, '', { silent: true }).catch(() => [])
-  ])
-  hotMajors.value = (cat.hot_majors || []).slice(0, 8)
-  preview.value = rec.items || []
-  previewTotal.value = rec.total || 0
-
-  if (user && Array.isArray(lines) && lines.length) {
-    const ug = lines.find((x) => x.batch_name === '本科批')
-    const sp = lines.find((x) => x.batch_name === '特殊类型招生控制线')
-    if (ug) {
-      const diff = user.score - ug.score
-      if (diff < 0) {
-        batchStatus.value = { cls: 'warn', text: `⚠ 低于本科线(${ug.score}分) ${Math.abs(diff)} 分 · 请关注高职专科批` }
-      } else if (diff <= 15) {
-        batchStatus.value = { cls: 'warn', text: `⚠ 本科压线 +${diff} 分(本科线${ug.score}) · 建议保底≥50%` }
-      } else if (sp && user.score >= sp.score) {
-        batchStatus.value = { cls: 'ok', text: `✓ 超特控线(${sp.score}分) +${user.score - sp.score} 分 · 超本科线 +${diff} 分` }
-      } else {
-        batchStatus.value = { cls: 'ok', text: `✓ 已过本科线(${ug.score}分) +${diff} 分` }
-      }
-    }
-  } else {
-    batchStatus.value = null
+function useTool(i) {
+  tools[i].action()
+}
+function elect(s) {
+  const list = draft.reselect_subjects
+  if (list.includes(s)) draft.reselect_subjects = list.filter((v) => v !== s)
+  else if (list.length < 2) list.push(s)
+  else notice('请先取消一门再选科目')
+}
+function search() {
+  if (!keyword.value.trim()) return notice('请输入院校名称或专业')
+  submit(
+    'batch_type=' +
+      encodeURIComponent(batch.value) +
+      '&keyword=' +
+      encodeURIComponent(keyword.value.trim())
+  )
+}
+function openList() {
+  submit(
+    'macro_gradient=' +
+      encodeURIComponent(tab.value) +
+      '&batch_type=' +
+      encodeURIComponent(batch.value)
+  )
+}
+function changeTab(t) {
+  if (t === tab.value) return
+  tab.value = t
+  loadPreview()
+}
+async function loadPreview() {
+  const token = ++revision
+  preview.value = []
+  loading.value = true
+  error.value = false
+  const u = profile.value
+  try {
+    const result = await request(
+      '/recommend',
+      'POST',
+      {
+        ...preferences(u),
+        first_subject: u.first_subject,
+        reselect_subjects: u.reselect_subjects,
+        year: u.year,
+        rank: u.rank,
+        batch_type: batch.value,
+        macro_gradient: tab.value,
+        sort_by: 'fit',
+        page_size: 5
+      },
+      ''
+    )
+    if (token !== revision) return
+    preview.value = result.items
+    counts.value = result.gradient_counts
+  } catch {
+    if (token === revision) error.value = true
+  } finally {
+    if (token === revision) loading.value = false
   }
 }
-
+async function submit(query) {
+  if (busy.value) return
+  if (!/^\d+$/.test(String(draft.score)) || Number(draft.score) > 750)
+    return notice('请输入 0–750 的整数分数')
+  if (draft.reselect_subjects.length !== 2) return notice('请选择两门再选科目')
+  const u = profile.value
+  const score = Number(draft.score)
+  const first_subject = draft.first_subject
+  const reselect_subjects = [...draft.reselect_subjects]
+  const changed =
+    score !== u.score ||
+    first_subject !== u.first_subject ||
+    !reselect_subjects.every((s) => u.reselect_subjects.includes(s))
+  busy.value = true
+  try {
+    if (state.user && changed) {
+      const ok = await new Promise((resolve) =>
+        uni.showModal({
+          title: '更新成绩档案？',
+          content:
+            '将按新的成绩和选科重新计算各方案梯度，请重新进行风险体检和诊断。',
+          confirmText: '更新并选校',
+          success: (r) => resolve(r.confirm),
+          fail: () => resolve(false)
+        })
+      )
+      if (!ok) return
+      state.user = await request('/auth/me/profile', 'POST', {
+        first_subject,
+        reselect_subjects,
+        score,
+        year: u.year,
+        nickname: u.nickname,
+        budget_max: u.budget_max,
+        foreign_language: u.foreign_language,
+        preferred_region: u.preferred_region,
+        health_limits: u.health_limits,
+        single_subject_scores: u.single_subject_scores
+      })
+    } else if (!state.user && (changed || !state.trial)) {
+      const { rank } = await request(
+        '/score-to-rank?year=2025&first_subject=' +
+          encodeURIComponent(first_subject) +
+          '&score=' +
+          score
+      )
+      setTrial({ first_subject, reselect_subjects, score, rank, year: 2025 })
+    }
+    if (changed) tab.value = '全部'
+    goRecommend(
+      typeof query === 'string'
+        ? query
+        : 'batch_type=' + encodeURIComponent(batch.value)
+    )
+  } catch {
+    // request() already shows the server's message. Keep the draft for retry.
+  } finally {
+    busy.value = false
+  }
+}
+async function init() {
+  state.planAction = ''
+  await loadSession()
+  const u = profile.value
+  draft.score = String(u.score)
+  draft.first_subject = u.first_subject
+  draft.reselect_subjects = [...u.reselect_subjects]
+  if (state.user) await Promise.all([refreshPlans(), refreshFavorites()])
+  loadPreview()
+  const suffix =
+    '?year=2025&first_subject=' + encodeURIComponent(u.first_subject)
+  const [cat, lines] = await Promise.all([
+    request('/majors/categories' + suffix, 'GET', undefined, '').catch(
+      () => null
+    ),
+    request('/batch-line' + suffix, 'GET', undefined, '', {
+      silent: true
+    }).catch(() => [])
+  ])
+  hotMajors.value = cat?.hot_majors?.slice(0, 6) || []
+  line.value = lines.find((item) => item.batch_name === '本科批')
+}
 async function tryDemo() {
   await demoLogin()
-  await loadHomeData()
+  await init()
 }
-
-onShow(() => {
-  loadHomeData()
-})
+onShow(init)
 </script>
+
 <style scoped>
-.mast {
-  margin: 0 1px 12px;
-}
-.brand {
-  font-size: 22px;
-  font-weight: 800;
-  color: #173959;
-  letter-spacing: 1px;
-}
-.tag-pill {
-  margin-left: 8px;
-  font-size: 12px;
-  color: #1d4ed8;
-  background: #e8efff;
-  padding: 2px 7px;
-  border-radius: 999px;
-}
-.profile {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(135deg, #16448c, #2563eb);
-  color: white;
-  border-radius: 16px;
-  padding: 16px 18px;
-  margin-bottom: 12px;
-}
-.campus {
-  position: absolute;
-  right: -16px;
-  bottom: -8px;
-  width: 156px;
-  height: 90px;
-  opacity: 0.9;
-}
-.foreground,
-.scoreline,
-.subjects {
-  position: relative;
-}
-.guest-title {
-  font-size: 18px;
-  font-weight: 700;
-  margin-bottom: 4px;
-}
-.guest-btn {
-  font-size: 13px;
-  padding: 6px 14px;
-  border-radius: 8px;
-  margin: 0;
-  line-height: 1.4;
-}
-.guest-btn.solid {
-  background: white;
-  color: #16448c;
-  font-weight: 700;
-}
-.guest-btn.ghost {
-  background: rgba(255, 255, 255, 0.2);
-  color: white;
-  border: 1px solid rgba(255, 255, 255, 0.45);
-}
-.edit,
-.subjects {
-  font-size: 12px;
-  color: #e8f2ff;
-}
-.edit {
-  border-bottom: 1px solid #9bb7e7;
-}
-.scoreline {
-  margin: 4px 0;
-}
-.score {
-  font: 700 40px/1.25 Arial;
-}
-.rank {
-  margin-left: 10px;
-}
-.grid-panel {
-  padding: 12px 8px;
-}
-.grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px 4px;
-}
-.grid-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-.grid-icon {
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 17px;
-  font-weight: 800;
-  margin-bottom: 5px;
-}
-.grid-name {
-  font-size: 12px;
-  font-weight: 700;
-  color: #192e47;
-}
-.grid-desc {
-  font-size: 12px;
-  color: #6b7f96;
-  margin-top: 1px;
-}
-.meter {
-  height: 7px;
-  border-radius: 4px;
-  background: #e6ecf4;
-  margin-top: 10px;
-  overflow: hidden;
-}
-.meter view {
-  height: 100%;
-  background: #2563eb;
-}
-.major-chip {
-  background: #f3f6fb;
-  color: #1e3a5f;
-}
-.school {
-  font-size: 18px;
-  font-weight: 700;
-  margin: 6px 0 3px;
-}
-.majors-line {
-  margin-top: 6px;
-  font-size: 13px;
-  color: #2c4159;
-}
-.small-primary {
-  padding: 5px 10px;
-  font-size: 12px;
-}
-.batch-pill {
-  display: inline-block;
-  margin-top: 8px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-}
-.batch-pill.ok {
-  background: rgba(16, 185, 129, 0.22);
-  color: #ecfdf5;
-}
-.batch-pill.warn {
-  background: rgba(245, 158, 11, 0.28);
-  color: #fef3c7;
-}
+@import './home.css';
 </style>

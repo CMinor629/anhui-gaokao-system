@@ -1,4 +1,6 @@
 <template>
+  <view class="site-favorites">
+    <SiteHeader current="favorites" />
   <view class="page">
     <view class="between">
       <text class="title">我的备选收藏夹</text>
@@ -36,8 +38,10 @@
     </view>
     <GroupFillModal />
   </view>
+  </view>
 </template>
 <script setup>
+import SiteHeader from '../../components/SiteHeader.vue'
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import GroupFillModal from '../../components/GroupFillModal.vue'
